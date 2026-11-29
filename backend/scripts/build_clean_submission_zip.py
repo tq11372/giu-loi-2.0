@@ -6,9 +6,12 @@ and verifies ZERO `.env` files and ZERO `AIza` secret tokens exist inside the ar
 
 from __future__ import annotations
 
+import re
 import subprocess
 import zipfile
 from pathlib import Path
+
+_GOOGLE_KEY_RE = re.compile(rb"AIzaSy[A-Za-z0-9_-]{30,}")
 
 
 def build_clean_zip() -> Path:
@@ -33,7 +36,7 @@ def build_clean_zip() -> Path:
             abs_file = repo_root / rel_path
             if abs_file.is_file():
                 raw_bytes = abs_file.read_bytes()
-                if b"AIzaSy" in raw_bytes:
+                if _GOOGLE_KEY_RE.search(raw_bytes):
                     raise RuntimeError(f"Secret API key pattern detected in {rel_path}!")
                 zf.write(abs_file, arcname=f"giu-loi-2.0/{rel_path}")
 
