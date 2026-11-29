@@ -88,9 +88,9 @@ def generate_benchmark_200(output_path: Path | None = None) -> Path:
             rate = rates_bps[i % len(rates_bps)]
             cap = rew_amt + 10_000
             text = (
-                f"Hoàn {rate // 100}% tối đa {_fmt_k(cap)} cho đơn đầu tiên đạt từ {_fmt_k(min_amt)} "
-                "tại Siêu thị hoặc Ẩm thực (làm tròn xuống). Tối đa 1 lần toàn chương trình. "
-                "Hoàn/trả hàng tính lại trên giá trị còn lại."
+                f"Hoàn {rate // 100}% tối đa {_fmt_k(cap)} cho đơn đầu tiên thỏa mãn đạt từ {_fmt_k(min_amt)} "
+                "(tiền thực trả, các đơn trước đó không tính) tại Siêu thị hoặc Ẩm thực (làm tròn xuống). "
+                "Tối đa 1 lần toàn chương trình. Hoàn/trả hàng tính lại trên giá trị còn lại."
             )
             spec_p = CampaignSpec(
                 campaign_id=f"{cid}_p",
@@ -122,7 +122,7 @@ def generate_benchmark_200(output_path: Path | None = None) -> Path:
             # Postpaid wallet + Flash sale window exact match
             text = (
                 f"Khung giờ 12:00 - 13:00 theo thời điểm thanh toán: hoàn {_fmt_k(rew_amt)} "
-                f"cho đơn từ {_fmt_k(min_amt)} thanh toán bằng Ví Trả Sau. Tối đa 1 lượt/ngày, "
+                f"cho đơn đạt thực trả từ {_fmt_k(min_amt)} thanh toán bằng Ví Trả Sau. Tối đa 1 lượt/ngày, "
                 "2 lượt/toàn chương trình. Hoàn/trả hàng tính lại trên giá trị còn lại."
             )
             spec_p = CampaignSpec(

@@ -1,101 +1,90 @@
 # BẢN THIẾT KẾ SLIDE CHÍNH THỨC (TỐI ĐA 10 TRANG PDF CỐ ĐỊNH) — DỰ ÁN **GIỮ LỜI 2.0**
 *Đội thi: `vip5trebro` (`TD26-532S6S`) · MoMo Tech Contest 2026*  
-*(Lưu ý Thể lệ: Slide nộp ở vòng sơ loại sẽ dùng cố định cho vòng Chung kết, không chỉnh sửa sau khi nộp).*
+*(Lưu ý Thể lệ: Slide nộp ở vòng sơ loại dùng cố định cho vòng Chung kết, không chỉnh sửa sau khi nộp).*
 
 ---
 
 ## SLIDE 1 — MỞ ĐẦU: MỘT CÂU THỂ LỆ, HAI KẾT QUẢ TIỀN KHÁC NHAU
-- **Tiêu đề lớn:** **GIỮ LỜI 2.0** — Trợ lý AI tìm ra giao dịch mà Thể lệ hứa một đằng, Hệ thống tính một nẻo.
+- **Tiêu đề lớn:** **GIỮ LỜI 2.0** — Trợ lý AI đối chiếu Thể lệ & Cấu hình khuyến mãi trước giờ phát hành.
 - **Trực quan trung tâm (2 cột song song):**
-  - *Bên trái (Thể lệ khách đọc):* *"Hoàn 20.000đ nếu đơn thanh toán thành công đầu tiên đạt 200.000đ. Dưới ngưỡng, ưu đãi kết thúc."*
-  - *Bên phải (Cấu hình nhân viên nhập):* *"Hoàn 20.000đ cho đơn đầu tiên đạt 200.000đ của mỗi khách."*
-  - *Dòng nhấn:* Thử đơn `250.000đ` $\rightarrow$ Cả hai đều hoàn `20.000đ` (Bài test quen thuộc ĐẠT!). Nhưng với khách mua **Đơn #1 = `150.000đ` $\rightarrow$ Đơn #2 = `200.000đ`**: Thể lệ trả **`0đ`**, Cấu hình trả **`20.000đ`**!
-- **Chân trang:** Đội `vip5trebro` · Chủ đề: *Trợ lý AI & An ninh logic chống trục lợi khuyến mãi*.
+  - *Bên trái (Thể lệ khách đọc):* *"Hoàn 20.000đ nếu đơn thanh toán thành công đầu tiên đạt từ 200.000đ. Dưới ngưỡng, ưu đãi kết thúc."*
+  - *Bên phải (Cấu hình nhân viên nhập):* *"Hoàn 20.000đ cho đơn đầu tiên đạt 200.000đ của mỗi khách (`FIRST_QUALIFYING`)."*
+  - *Dòng nhấn:* Thử đơn lẻ `250.000đ` $\rightarrow$ Cả hai đều hoàn `20.000đ`. Nhưng với khách mua **Đơn #1 dưới ngưỡng (`50.000đ`) $\rightarrow$ Đơn #2 = `200.000đ`**: Thể lệ trả **`0đ`**, Cấu hình chi **`20.000đ`**!
+- **Chân trang:** Đội `vip5trebro` · Chủ đề: *Trợ lý AI Vận hành Fintech & Kiểm chứng Logic Khuyến mãi*.
 
 ---
 
-## SLIDE 2 — NỖI ĐAU HAI PHÍA TẠI MỌI SIÊU ỨNG DỤNG FINTECH
-- **Thông điệp cốt lõi:** Lỗi lệch ngữ nghĩa giữa Marketing/Growth và Cấu hình Vận hành gây thiệt hại kép mỗi ngày.
-- **2 Khối đối xứng:**
-  1. **🚨 Chiều 1 — Thất hứa với khách hàng (`Broken Promise`):**
-     - Ghi *"từ 200.000đ"* nhưng code cài `> 200.000đ`; tính ngưỡng sau trừ mã shop mà không báo trước; khách hủy đơn đầu sửa địa chỉ mất luôn quà Bạn Mới.
-     - *Hậu quả:* Khách phẫn nộ, nổ tổng đài CSKH, tổn hại niềm tin thương hiệu.
-  2. **💀 Chiều 2 — Lỗ hổng Rút ruột Ngân sách (`Promo Exploit`):**
-     - Đặt gộp đơn `250k` lấy hoàn tiền `50k` rồi hoàn trả 1 món `150k` (quên webhook thu hồi hoàn 1 phần); quên chặn danh mục nạp điện thoại/chuyển tiền; quên nhập trần tối đa mỗi đơn.
-     - *Hậu quả:* Kẻ săn lỗi (voucher farmer) rút cạn hàng trăm triệu đồng ngân sách chỉ trong vài giờ đêm.
+## SLIDE 2 — NỖI ĐAU THỰC TẾ TRONG VẬN HÀNH KHUYẾN MÃI FINTECH & TMĐT
+- **Thông điệp cốt lõi:** Điều kiện ưu đãi ngày càng chồng lớp (ngưỡng thực trả, nguồn tiền, thứ tự đơn, khung giờ, thu hồi khi hoàn hàng) khiến lệch ngữ nghĩa giữa văn bản truyền thông và cấu hình kỹ thuật rất dễ lọt qua bước duyệt tay.
+- **2 Nhóm rủi ro vận hành trực tiếp:**
+  1. **🚨 Rủi ro Thất hứa với khách hàng (`Broken Promise`):**
+     - Ghi *"từ 200.000đ"* nhưng cấu hình cài `> 200.000đ`; tính ngưỡng sau trừ mã phụ mà không ghi rõ; hủy đơn đầu sửa địa chỉ làm mất quyền Bạn Mới.
+     - *Hệ quả:* Phát sinh khiếu nại hoàn tiền lên CSKH (như nhóm câu hỏi thường gặp về điều kiện hoàn tiền trên các ví điện tử), ảnh hưởng niềm tin người dùng.
+  2. **💀 Rủi ro Rò rỉ ngân sách chiến dịch (`Promo Exploit`):**
+     - Đặt gộp đơn lấy hoàn tiền rồi trả lại một phần hàng khi cấu hình chỉ thu hồi hoàn toàn bộ; sót danh mục loại trừ hoặc thiếu trần mỗi giao dịch.
 
 ---
 
-## SLIDE 3 — VÌ SAO KIỂM THỬ THỦ CÔNG & LLM THUẦN ĐỀU THẤT BẠI?
-- **Bảng so sánh 3 cột ngắn gọn:**
-  - **Kiểm thử QA thủ công (3–5 giỏ hàng mẫu):** Chỉ test các đơn thành công đơn lẻ (`Happy-path`), bỏ sót >90% tổ hợp nhiều đơn liên tiếp, đơn hủy, hoàn tiền một phần và lệch phút `12:59 -> 13:01`.
-  - **Hỏi trực tiếp Chatbot / LLM thuần:** LLM tính nhẩm sai biên số học (`199.999đ` vs `200.000đ`), tự bịa lỗi giả trên các cấu hình viết khác nhau nhưng tương đương toán học, và đoán mò khi câu văn mơ hồ.
-  - **Nền tảng Rule Engine hiện hữu (như Talon.One):** Chỉ chạy thử giỏ hàng do con người tự nghĩ ra — **không có khả năng đối chiếu hai đầu vào độc lập (Lời hứa tiếng Việt vs Cấu hình) để tự săn phản ví dụ**.
+## SLIDE 3 — KHOẢNG TRỐNG GIỮA CÔNG CỤ HIỆN HỮU & KIỂM THỬ TRƯỚC PHÁT HÀNH
+- **Bảng đối chứng công bằng với hệ sinh thái hiện tại:**
+  - **Các Rule Engine (Talon.One, Voucherify) & Staging/Canary:** Thực thi rất tốt cấu hình đã nhập và giám sát khi rollout, nhưng **không đọc hiểu văn bản Thể lệ tiếng Việt để chứng minh cấu hình vừa nhập có khớp lời hứa công khai hay không**.
+  - **Hỏi trực tiếp LLM thuần:** Giỏi đọc câu chữ tự nhiên nhưng dễ tính sai biên số học (`199.999đ` vs `200.000đ`) và không chứng minh được tính tương đương trên chuỗi nhiều giao dịch hoàn/hủy.
+  - **AWS Bedrock Automated Reasoning / SMT Verifiers:** Đã chứng minh hướng kết hợp LLM + SMT là khả thi công nghiệp, nhưng hiện tập trung tiếng Anh và chính sách chung — **chưa có mô hình chuyên biệt cho ngữ nghĩa hoàn tiền, thu hồi hoàn hàng và tiếng Việt Fintech**.
 
 ---
 
-## SLIDE 4 — GIẢI PHÁP GIỮ LỜI 2.0: THAY ĐỔI BÀN LÀM VIỆC FINTECH & BẢO VỆ NGƯỜI MUA
-- **Sơ đồ 2 vai trò kết nối trên cùng một lõi Toán học:**
-  1. **Fintech Ops Studio & CI/CD Gate (Cho đội Vận hành, QA, Merchant):** Kiểm chứng tương đương trước phát hành $\rightarrow$ Bắt phản ví dụ ngắn nhất $\rightarrow$ Vá tự động 1 chạm $\rightarrow$ Đóng băng thành Bộ Test Hồi quy (`pytest`).
-  2. **Trợ lý Người Mua Sắm (`/shopper` — Cho 30+ triệu người tiêu dùng):** Dán thể lệ ưu đãi rối rắm trước khi trả tiền $\rightarrow$ Biết chính xác tiền hoàn thực nhận, cảnh báo bẫy chữ nhỏ và được `z3.Optimize` gợi ý chỉnh giỏ hàng tiết kiệm tiền túi tối đa.
+## SLIDE 4 — GIẢI PHÁP GIỮ LỜI 2.0: TRỢ LÝ DUYỆT CHIẾN DỊCH CHO ĐỘI VẬN HÀNH & QA
+- **Người dùng mục tiêu đầu tiên (Beachhead User):** Nhân sự **Fintech Operations, QA & Product** tại bước duyệt chiến dịch trước khi bấm Publish (kèm cổng API `/ci-gate`).
+- **Quy trình khép kín trên một màn hình:**
+  1. **Biên dịch & Phân hạng 3 màu minh bạch:** Tách rõ phần đã mô hình hóa (`Xanh`), câu mơ hồ cần chốt (`Vàng`) và điều khoản ngoài mô hình cần người duyệt (`Cam`).
+  2. **Tìm chuỗi phản ví dụ ngắn nhất (`K ≤ 1..6`):** Xuất bảng đối chiếu hai hóa đơn song song đã kiểm chứng lại bằng Python Oracle.
+  3. **Khóa thành Bài kiểm thử Hồi quy (`pytest` / `JUnit 5` / `Go`) & Vá cấu hình có kiểm chứng.**
 
 ---
 
-## SLIDE 5 — KIẾN TRÚC NEURO-SYMBOLIC: AI HIỂU NGÔN NGỮ, TOÁN HỌC Z3 PHÁN QUYẾT
-- **Sơ đồ luồng 4 bước rõ nét:**
-  `Văn bản Thể lệ Tiếng Việt` $\rightarrow$ **Tầng LLM Có Kiểm soát** *(Chuẩn hóa NFC/UTF-16 + Tách mệnh đề + Self-Repair 2 lượt)* $\rightarrow$ **Ngôn ngữ Trung gian `PromoIR` 12 Chiều** *(Số nguyên VNĐ & basis points 100%)* $\rightarrow$ **Bộ giải `Z3 SMT Optimize` (`QF_LIA`)** *(Tìm chuỗi $K=1..5$ ngắn nhất & tròn số VNĐ)* $\rightarrow$ **Python Oracle Độc lập** *(Kiểm chứng chéo: **0,00% ảo giác tính toán**)*.
-- **Điểm nhấn kỹ thuật:** Khử hoàn toàn phép chia phi tuyến bằng biến thương–dư Euclid có bộ nhớ đệm AST $\rightarrow$ Giải trung bình chỉ **`~60 – 85 ms` / chiến dịch**.
+## SLIDE 5 — KIẾN TRÚC NEURO-SYMBOLIC & GIỚI HẠN AN TOÀN TƯỜNG MINH
+- **Luồng xử lý 4 tầng:**
+  `Văn bản Thể lệ Tiếng Việt` $\rightarrow$ **Tầng Biên dịch (`Gemini Structured JSON` + `Grammar Fallback`)** $\rightarrow$ **Ngôn ngữ Trung gian `PromoIR` 12 Chiều (Số nguyên VNĐ & basis points)** $\rightarrow$ **Bộ giải `Z3 SMT` (`QF_LIA`, xét tăng dần $K=1..K_{\max}$)** $\rightarrow$ **Python Oracle Độc lập (Kiểm chứng chéo từng đồng)**.
+- **Nguyên tắc Trung thực Toán học (Soundness Honesty):**
+  - Mọi kết luận tương đương đều **ghi rõ phạm vi $K$ đã kiểm tra** (`EQUIVALENT_WITHIN_K`).
+  - Nếu giới hạn lượt vượt $K$ (ví dụ `4 lượt` vs `5 lượt` ở $K=4$), Z3 chạm timeout, hoặc còn mệnh đề màu cam `UNMODELED` chưa xác nhận $\rightarrow$ Cổng CI chuyển sang **`REVIEW_REQUIRED`** (không bao giờ cấp `PASS` mù quáng!).
 
 ---
 
-## SLIDE 6 — TÍNH NĂNG CHỮ KÝ: AI BIẾT DỪNG LẠI HỎI KHI CÂU CHỮ MƠ HỒ & BẢN ĐỒ 3 MÀU
-- **Trích dẫn tinh thần Human-Centered:** *"Một sản phẩm biết hỏi đúng câu mơ hồ đáng tin gấp mười lần một sản phẩm luôn vỗ ngực tuyên bố tìm thấy lỗi."*
-- **Minh họa trực quan 2 thành phần:**
-  1. **Solver-Backed Ambiguity Elicitation:** Khi người dùng viết *"Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ"*, hệ thống sinh 2 nhánh `PromoIR`, dùng Z3 chứng minh 2 nhánh thực sự ra tiền khác nhau, rồi mới hỏi người phụ trách kèm ví dụ cụ thể trước khi khóa ý định.
-  2. **Bản đồ Phủ Ngữ nghĩa 3 Màu minh bạch:**
-     - `🟢 Xanh lá`: Đã chứng minh toán học bằng Z3.
-     - `🟡 Vàng`: Mơ hồ ngữ nghĩa — chờ con người chốt.
-     - `🟠 Cam`: Điều khoản mở ngoài cấu hình (*"dấu hiệu gian lận"*, *"quyết định cuối cùng"*) + Bắt **điều kiện cấu hình âm thầm chặn mà Thể lệ không ghi**.
+## SLIDE 6 — BẢN ĐỒ NGỮ NGHĨA 3 MÀU & CÂU HỎI MƠ HỒ CÓ BẰNG CHỨNG Z3
+- **2 Cơ chế bảo vệ người duyệt:**
+  1. **Solver-Backed Ambiguity Elicitation (`🟡 Màu Vàng`):** Với câu dễ hiểu hai nghĩa như *"Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ"*, hệ thống dựng 2 nhánh `PromoIR` và chỉ bật câu hỏi khi Z3 tìm được ví dụ giao dịch làm hai nhánh ra tiền khác nhau.
+  2. **Cảnh báo Điều khoản Ngoài Mô hình (`🟠 Màu Cam — Không tô Xanh giả`):** Các quy tắc ngoài phạm vi 12 chiều một khách hàng (như *50 khách sớm nhất, thứ trong tuần, giới thiệu 2 tài khoản, combo sản phẩm, loại trừ thẻ trả trước*) được đánh dấu `UNMODELED` để bắt buộc con người kiểm tra tích hợp ngoài.
 
 ---
 
-## SLIDE 7 — KẾT QUẢ THỰC NGHIỆM ĐỐI CHỨNG TRÊN BỘ `GIỮLỜI-BENCH 200`
-- **Thiết lập thực nghiệm (100% tái lập được bằng `benchmarks/run_eval.py`):** 200 cặp chiến dịch tiếng Việt (`60` Chuẩn khớp · `60` Thất hứa · `50` Lỗ hổng trục lợi · `30` Mơ hồ ngữ nghĩa).
-- **Bảng số liệu đo thực tế đầu-cuối (trên 170 ca kiểm chứng tương đương & săn lỗi):**
-
-| Phương pháp đối chứng | Precision | Recall (Bắt lỗi) | F1 Score | Báo lỗi giả (FPR) | Khớp Oracle số học |
-|---|---:|---:|---:|---:|---:|
-| **1. QA Truyền thống (3 giỏ hàng mẫu Happy-Path)** | 100,00% | 3,64% | 7,02% | 0,00% | N/A |
-| **2. So khớp Từ khóa / Bề mặt không có Z3** | 50,00% | 18,18% | 26,67% | 33,33% | N/A |
-| **3. Giữ Lời 2.0 (`Compiler + Z3 Optimize + Oracle`)** | **100,00%** | **100,00%** | **100,00%** | **0,00%** | **100,00%** |
-
-- **Độ nhạy mơ hồ & Tốc độ thực tế:** Phát hiện **`100,00%` (30/30)** câu mơ hồ có bằng chứng Z3; thời gian xử lý trung bình **`64,58 ms / chiến dịch`**; chịu tải **`20` luồng đồng thời (`80/80` jobs pass 100%)**.
+## SLIDE 7 — KẾT QUẢ THỰC NGHIỆM TRÊN `GIỮLỜI-BENCH 200` & PHÉP THỬ NGOÀI TẬP SINH
+- **1. Kiểm thử hồi quy có kiểm soát trên `GiữLời-Bench 200` (`K ≤ 3`, Grammar + Z3 + Oracle):**
+  - **Săn sai lệch (`170` ca: `110` lỗi, `60` tương đương):** Bắt trúng **`110/110` (`100%`)** ca lỗi và **`0/60` (`0%` FPR)** báo lỗi giả (so với Baseline 3 giỏ hàng đơn lẻ: Recall `3,64%`; Heuristic bề mặt: Recall `18,18%`, FPR `33,33%`). `100%` witness khớp Python Oracle; thời gian giải cục bộ trung bình **`~50 – 65 ms`**.
+  - **Đo hai chiều bộ dò mơ hồ (`30` ca dương + `60` ca sạch đã ghi đủ điều kiện):** Recall **`100%` (`30/30`)**, tỷ lệ báo động giả trên 60 ca sạch **`0%` (`0/60`)**.
+- **2. Phép thử thực tế trên 5 thể lệ công khai ngoài bộ sinh (`real_world_stress_test.py`):**
+  - Gemini cải thiện rõ khả năng hiểu ngữ cảnh tự do (độ trễ mạng `~2 – 14s`), trong khi cơ chế phân hạng an toàn gắn cờ **`UNMODELED` màu cam chính xác trên `4/4` chiến dịch chứa điều kiện ngoài `PromoIR`** (0 ca tô xanh giả).
 
 ---
 
-## SLIDE 8 — TRẢI NGHIỆM SẢN PHẨM THẬT & BỘ CÔNG CỤ THỰC CHIẾN SIÊU ỨNG DỤNG
-- **6 Khả năng thực chiến chạy trực tiếp trên sản phẩm live:**
-  1. **Đối chiếu Tam Giác 3 Chiều (`Ảnh Banner ↔ Thể lệ ↔ JSON`) bằng Gemini Vision:** Đọc thẳng ảnh chụp Banner quảng cáo để bắt lỗi thiết kế quên ghi *"tối đa 30K"*.
-  2. **Kiểm chứng Dịch Ngược Tiếng Việt Bình Dân (`Round-Trip Back-Translation`):** Tóm tắt 7 chiều luật bằng tiếng Việt đời thường, triệt tiêu rủi ro lệch ý ở tầng ngôn ngữ.
-  3. **Dự báo Tốc độ Cháy Quỹ (`Blast-Radius & SEV-1 Simulator`):** Quy đổi lỗ hổng thành `VNĐ thất thoát/giờ`, số phút bốc hơi sạch ngân sách và lượng ticket CSKH phát sinh.
-  4. **Quét Chồng Chéo Đa Chiến Dịch (`Z3 Multi-Campaign Stacking`):** Phát hiện kịch bản gộp mã từ nhiều team gây mua hàng âm tiền và khóa `mutex_group` 1 chạm.
-  5. **Nhập JSON Thực Tế (`MoMo CMS / Talon.One`) & Xuất Test Đa Ngôn Ngữ:** Chuyển đổi thẳng JSON nội bộ và xuất `Python pytest`, `Java 21 JUnit 5`, `Golang Test`, `Postman Collection`.
-  6. **Trợ lý Người Mua (`/shopper`):** Đọc ảnh chụp voucher + **Tối ưu Tách đơn vs Gộp đơn nhiều mã theo đúng thứ tự thanh toán** (tính cả phí ship mỗi đơn).
+## SLIDE 8 — QUY TRÌNH DUYỆT CHIẾN DỊCH TRỰC QUAN & BẢO VỆ PHIÊN BẢN CHẶT CHẼ
+- **4 Điểm nhấn kỹ thuật trên giao diện Fintech Ops Studio:**
+  1. **Khóa phiên bản theo mã băm (`SHA-256 Revision Hash`):** Bất kỳ chỉnh sửa nào trên văn bản hoặc cấu hình đều lập tức hủy trạng thái CI cũ, đảm bảo Cổng CI luôn chấm đúng phiên bản hiện hành.
+  2. **Bảng Hóa đơn Phản ví dụ Song song & Diễn giải ngược Tiếng Việt 7 chiều:** Giúp cả Marketing, Legal và QA đọc hiểu ngay không cần đọc JSON.
+  3. **Kiểm chứng Vòng lặp Thật cho Bản vá (`Round-Trip Recompile Check`):** Câu thể lệ gợi ý viết lại được biên dịch ngược từ đầu để xác minh trước khi gắn nhãn tương đương.
+  4. **Xuất bộ test hồi quy chạy độc lập (`pytest`, `Java 21 JUnit 5`, `Go test`, `Postman`).**
 
 ---
 
-## SLIDE 9 — TÍCH HỢP HỆ SINH THÁI VÍ ĐIỆN TỬ & KINH TẾ ĐƠN VỊ (UNIT ECONOMICS)
-- **Cách cắm vào MoMo ngay ngày mai (Không cần dữ liệu nội bộ nhạy cảm):**
-  - **B2B Internal & Merchant SaaS:** Cắm webhook `POST /api/v1/campaigns/{id}/ci-gate` vào CMS quản trị khuyến mãi của MoMo và hàng trăm ngàn Đối tác Bán hàng (Merchant tự tạo voucher không sợ thủng quỹ). **0 ms độ trễ lên luồng thanh toán QR**, **0 byte dữ liệu cá nhân (Zero-PII)**.
-  - **B2C In-App Feature:** Nhúng Trợ lý Soi Ưu Đãi ngay tại màn hình Ví Ưu Đãi của 30+ triệu người dùng.
-- **Kinh tế đơn vị (Unit Economics):**
-  - Chi phí suy luận trung bình (LLM biên dịch 1 lần + Z3 giải `<85ms`): **`~40 – 60 VNĐ / lần xuất bản chiến dịch`**.
-  - Ngăn chặn chỉ **01 sự cố cấu hình sai / bào voucher** đã tiết kiệm từ **50.000.000đ đến hàng tỷ đồng** + hàng ngàn cuộc gọi khiếu nại CSKH (`ROI > 100.000x`).
+## SLIDE 9 — LỘ TRÌNH THỬ NGHIỆM THỰC TẾ (PILOT) & TUÂN THỦ BẢN QUYỀN (ĐIỀU 28)
+- **Kế hoạch kiểm chứng giá trị thực tế (Shadow Pilot 4 tuần cùng đội QA/Ops):**
+  - Cắm song song webhook `POST /api/v1/campaigns/{id}/ci-gate` vào quy trình duyệt chiến dịch trên môi trường Staging (**Zero-PII**, **0 ms** tác động luồng thanh toán thật).
+  - **Chỉ số đo lường quyết định triển khai:** (1) Số lỗi logic biên/đa bước phát hiện sớm trước Staging, (2) Thời gian duyệt trung bình mỗi chiến dịch, (3) Tỷ lệ câu hỏi mơ hồ bị Ops bác bỏ để tinh chỉnh tiếp.
+- **Minh bạch Sở hữu Trí tuệ (Điều 28.3):** Đã kiểm kê tự động toàn bộ `38` gói Python và `137` mục `package-lock.json` (`0` gói `AGPL`/`SSPL`/`GPL` đơn phương; khai báo đầy đủ các thư viện động tùy chọn `@img/sharp-libvips` `LGPL-3.0-or-later` không chỉnh sửa mã gốc tại `deliverables/license_audit.md`).
 
 ---
 
-## SLIDE 10 — TẦM NHÌN MỞ RỘNG: LỚP KIỂM CHỨNG Ý ĐỊNH CHO TƯƠNG LAI FINTECH
-- **Từ Kiểm chứng Khuyến mãi đến Nền tảng "Hợp Đồng Thực Thi Đáng Tin Cậy":**
-  - **Giai đoạn hiện tại (Hôm nay):** Kiểm chứng tương đương Thể lệ Khuyến mãi / Hoàn tiền & Tối ưu giỏ hàng cho người mua.
-  - **Giai đoạn kế tiếp (Q2/2027):** Kiểm chứng **Biểu phí dịch vụ tài chính, Điều khoản hợp đồng vay tiêu dùng / Ví Trả Sau** (đảm bảo công thức tính lãi/phí phạt trong code khớp 100% hợp đồng khách ký).
-  - **Tầm nhìn Agentic Commerce (2027+):** Làm **Cầu chì Toán học (`Intent Mandate Verifier`)** kiểm soát các Trợ lý AI đi mua sắm và thanh toán thay con người — giữ đúng triết lý: **Con người xác lập ý định, AI phục vụ, Toán học bảo chứng.**
+## SLIDE 10 — TẦM NHÌN HỢP LÝ: CHUẨN HÓA LỚP KIỂM CHỨNG CHÍNH SÁCH TIẾNG VIỆT
+- **Bước 1 (Hiện tại — Cốt lõi vững chắc):** Hoàn thiện công cụ kiểm chứng tương đương Thể lệ $\leftrightarrow$ Cấu hình khuyến mãi/hoàn tiền và sinh bộ test hồi quy tự động cho đội ngũ vận hành Ví điện tử.
+- **Bước 2 (Sau Pilot nội bộ):** Xây dựng bộ dữ liệu thể lệ tiếng Việt gán nhãn độc lập bởi chuyên gia QA/Legal và mở rộng adapter đối chiếu trực tiếp với kết quả thực thi trên môi trường Staging của doanh nghiệp.
+- **Triết lý xuyên suốt:** **AI hỗ trợ đọc ngôn ngữ, Toán học Z3 tìm phản ví dụ trong phạm vi xác định, Con người nắm quyền quyết định cuối cùng.**

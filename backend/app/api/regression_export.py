@@ -73,8 +73,12 @@ def run_regression_cases(
     return outcomes
 
 
-def render_pytest_suite_code(campaign_id: str, cases: list[RegressionCaseDTO]) -> str:
-    """Export locked regression vectors as a standalone runnable `pytest` module."""
+def render_pytest_suite_code(
+    campaign_id: str,
+    cases: list[RegressionCaseDTO],
+    default_spec: CampaignSpec | None = None,
+) -> str:
+    """Export locked regression vectors as a 100% standalone runnable `pytest` module."""
     vectors = [
         {
             "test_id": c.test_id,
@@ -86,13 +90,24 @@ def render_pytest_suite_code(campaign_id: str, cases: list[RegressionCaseDTO]) -
         for c in cases
     ]
     vectors_json = json.dumps(vectors, ensure_ascii=False, indent=2)
+    spec_obj = default_spec or CampaignSpec(campaign_id=campaign_id)
+    spec_json = spec_obj.model_dump_json(indent=2)
     return (
-        f'"""Auto-generated Giữ Lời 2.0 Regression Test Suite for `{campaign_id}`."""\n\n'
+        f'"""Auto-generated Giữ Lời 2.0 Standalone Regression Suite for `{campaign_id}`."""\n\n'
         "import json\n"
+        "import os\n"
+        "from pathlib import Path\n"
         "import pytest\n"
         "from app.engine.interpreter import evaluate_campaign\n"
         "from app.schema.promo_ir import CampaignSpec, CustomerProfile, TxEvent\n\n"
+        f"DEFAULT_CANDIDATE_SPEC_JSON = r'''{spec_json}'''\n\n"
         f"REGRESSION_VECTORS = json.loads(r'''{vectors_json}''')\n\n\n"
+        "@pytest.fixture\n"
+        "def candidate_spec() -> CampaignSpec:\n"
+        '    override_path = os.environ.get("PROMO_CANDIDATE_SPEC_PATH", "").strip()\n'
+        "    if override_path:\n"
+        '        return CampaignSpec.model_validate_json(Path(override_path).read_text(encoding="utf-8"))\n'
+        "    return CampaignSpec.model_validate_json(DEFAULT_CANDIDATE_SPEC_JSON)\n\n\n"
         '@pytest.mark.parametrize("vec", REGRESSION_VECTORS, ids=lambda v: v["test_id"])\n'
         "def test_campaign_regression_vector(candidate_spec: CampaignSpec, vec: dict) -> None:\n"
         '    customer = CustomerProfile.model_validate(vec["customer"])\n'

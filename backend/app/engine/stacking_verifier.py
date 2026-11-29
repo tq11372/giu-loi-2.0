@@ -207,13 +207,31 @@ def verify_multi_campaign_stacking(
             if len(grp_flags) >= 2:
                 stacking_rules.append(world.count_bools(grp_flags) <= world.ival(1))
 
-        # Require every selected campaign to actually pay > 0 VND so witness has zero redundant noise
+        # Require every selected campaign to actually pay > 0 VND AND require TRUE same-receipt
+        # stacking (>= 2 active campaigns paying > 0 on the SAME transaction step `t`), preventing
+        # false alarms when mutually-exclusive category promos pay on two separate orders!
         eff_rewards: list[z3.ArithRef] = []
         for idx, comp in enumerate(compiled_list):
             stacking_rules.append(z3.Implies(use_flags[idx], comp.total_final_reward > zero))
             eff_rewards.append(
                 z3.If(use_flags[idx], comp.total_final_reward, zero, ctx=world.ctx)
             )
+
+        same_order_stack_disjuncts: list[z3.BoolRef] = [
+            world.count_bools(
+                [
+                    z3.And(use_flags[m], compiled_list[m].step_final_rewards[t] > zero)
+                    for m in range(len(campaigns))
+                ]
+            )
+            >= world.ival(2)
+            for t in range(k)
+        ]
+        stacking_rules.append(
+            same_order_stack_disjuncts[0]
+            if len(same_order_stack_disjuncts) == 1
+            else z3.Or(*same_order_stack_disjuncts)
+        )
 
         combined_reward = world.sum_ints(eff_rewards)
         retained_terms: list[z3.ArithRef] = [
@@ -282,8 +300,14 @@ def verify_multi_campaign_stacking(
             for tx in txs
             if tx.status != TxStatus.CANCELLED
         )
+        oracle_same_tx = any(
+            sum(1 for b in breakdowns if b.trace.steps[t].final_net_reward > 0) >= 2
+            for t in range(len(txs))
+        )
         oracle_breach = (
-            oracle_combined > 0 and oracle_combined * 10_000 > oracle_retained * max_subsidy_bps
+            oracle_same_tx
+            and oracle_combined > 0
+            and oracle_combined * 10_000 > oracle_retained * max_subsidy_bps
         )
         if not oracle_breach:
             raise RuntimeError("Stacking Z3 witness failed Python Oracle cross-verification!")

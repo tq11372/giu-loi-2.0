@@ -101,14 +101,24 @@ export interface CartAdjustmentAdvice {
 }
 
 export interface CiGateRequest {
-  promise_spec: CampaignSpec;
+  promise_spec?: CampaignSpec | null;
+  promise_text_vi?: string | null;
   candidate_config_spec: CampaignSpec;
   max_horizon?: number;
+  prefer_llm?: boolean;
+  acknowledged_unmodeled_clauses?: boolean;
 }
 
 export interface CiGateResponse {
-  gate_decision: "PASS" | "BLOCK_RELEASE";
+  gate_decision: "PASS" | "REVIEW_REQUIRED" | "BLOCK_RELEASE";
+  gate_reason_vi?: string;
+  compiler_engine_used?: string;
+  promise_text_hash?: string;
+  promise_spec_hash?: string;
+  config_spec_hash?: string;
   is_formally_equivalent: boolean;
+  has_unmodeled_clauses?: boolean;
+  has_unresolved_ambiguity?: boolean;
   regression_passed_count: number;
   regression_failed_count: number;
   regression_outcomes: Array<RegressionCaseRunOutcome>;
@@ -196,6 +206,10 @@ export interface EligibilityRule {
 
 export interface EquivalenceVerificationResult {
   is_equivalent: boolean;
+  verdict_status?: "EQUIVALENT_WITHIN_K" | "COUNTEREXAMPLE_FOUND" | "INCONCLUSIVE_HORIZON_EXCEEDED" | "SOLVER_TIMEOUT_UNKNOWN";
+  horizon_sufficient_for_caps?: boolean;
+  required_min_horizon?: number;
+  soundness_notice_vi?: string;
   risk_type: DiscrepancyRiskType;
   max_tx_horizon_checked: number;
   solve_time_ms: number;
@@ -325,6 +339,8 @@ export interface ParseAndAmbiguityRequest {
 export interface ParseAndAmbiguityResponse {
   compiled_promise_spec: CampaignSpec;
   compiler_engine: string;
+  promise_text_hash: string;
+  promise_spec_hash: string;
   clause_coverage: Array<ClauseCoverageItem>;
   ambiguity_questions: Array<AmbiguityQuestion>;
   orphan_findings: Array<OrphanFinding>;
@@ -404,6 +420,7 @@ export interface ResolveAmbiguityRequest {
 
 export interface ResolveAmbiguityResponse {
   resolved_promise_spec: CampaignSpec;
+  promise_spec_hash: string;
 }
 
 export interface RewardFormula {
@@ -549,6 +566,7 @@ export interface VerifyEquivalenceRequest {
   max_horizon?: number;
   prefer_llm?: boolean;
   persist_run?: boolean;
+  input_source_mode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER";
   blast_assumptions?: BlastRadiusAssumptions | null;
 }
 
@@ -557,6 +575,11 @@ export interface VerifyEquivalenceResponse {
   permalink_path: string;
   created_at_iso: string;
   campaign_id: string;
+  compiler_engine_used?: string;
+  input_source_mode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER";
+  promise_text_hash?: string;
+  promise_spec_hash?: string;
+  config_spec_hash?: string;
   promise_spec: CampaignSpec;
   config_spec: CampaignSpec;
   verification: EquivalenceVerificationResult;

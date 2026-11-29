@@ -46,6 +46,25 @@ Nếu giám khảo bảo *"Em giải thích kiến trúc bên trong sản phẩm
 ### Câu 4: *"Tích hợp vào MoMo có cần xin quyền đọc dữ liệu giao dịch thật của khách hàng không?"*
 > **Trả lời:** Dạ **tuyệt đối không cần 1 byte dữ liệu cá nhân nào (100% Zero-PII)**! Giữ Lời 2.0 kiểm tra ngay tại bước **trước khi phát hành chiến dịch** (chỉ đọc dự thảo Thể lệ và JSON Cấu hình qua API `/ci-gate`), nên không vướng rào cản pháp lý dữ liệu cá nhân và không gây thêm dù chỉ 1 mili-giây độ trễ lên hệ thống thanh toán thời gian thực của MoMo.
 
-### Câu 5 (Phân vai thuyết trình 2 người trên sân khấu Chung kết):**
-- **Bạn đồng đội (Phụ trách Mở đầu 1 phút + Demo vai Người Mua Sắm 45 giây):** Kể câu chuyện gần gũi về nỗi đau hụt hoàn tiền / sự cố voucher và thao tác trực tiếp tab **Trợ lý Người Mua (`/shopper`)**.
-- **Bạn — Trưởng nhóm Trần Văn Quân (Phụ trách Lõi sản phẩm Ops Studio, Kiến trúc Neuro-Symbolic & Trả lời chính Q&A kỹ thuật):** Demo trực tiếp phản ví dụ `20.000đ`, phép thử câu mơ hồ, vá lỗi khép kín và đối đáp chuyên sâu cùng 7 Giám khảo.
+### Câu 5 (Phân vai thuyết trình 2 người trên sân khấu Chung kết):
+- **Bạn đồng đội (Phụ trách Mở đầu + Trình bày bài toán vận hành & Demo kiểm thử mệnh đề thực tế):** Nêu nỗi đau lệch thể lệ – cấu hình và thao tác phần kiểm tra mệnh đề màu vàng/cam.
+- **Bạn — Trưởng nhóm Trần Văn Quân (Phụ trách Lõi Ops Studio, Kiến trúc Neuro-Symbolic & Trả lời chính Q&A kỹ thuật):** Demo trực tiếp phản ví dụ hai hóa đơn, khóa hồi quy, kiểm chứng mã băm phiên bản trên cổng CI và đối đáp cùng 7 Giám khảo.
+
+---
+
+## PHẦN 3: 5 Câu Hỏi "Kiểm Tra Đến Cùng" Về Giới Hạn Hệ Thống & Câu Trả Lời Trung Thực Bản Lĩnh
+
+1. **"Nếu tôi sửa thể lệ trên màn hình từ 20.000đ lên 80.000đ rồi bấm Cổng CI ngay, chuyện gì xảy ra?"**
+   > **Trả lời:** Ngay khi sửa bất kỳ ký tự nào trên văn bản hoặc cấu hình, giao diện lập tức thu hồi trạng thái CI cũ, chuyển sang chế độ biên dịch trực tiếp (`LIVE_TEXT_COMPILER`) và đính kèm mã băm SHA-256 của văn bản mới vào request `/ci-gate`. Hệ thống biên dịch ra `80.000đ`, phát hiện lệch `60.000đ` so với cấu hình `20.000đ` và trả về `BLOCK_RELEASE`.
+
+2. **"Nếu Thể lệ giới hạn 4 lượt còn Cấu hình cài 5 lượt, nhưng phạm vi mặc định là K=4 thì sao?"**
+   > **Trả lời:** Hàm `compute_required_min_horizon` tính trước độ dài lịch sử tối thiểu cần thiết từ các trường hạn mức (`min(4, 5) + 1 = 5 > K=4`). Do đó ở `K=4`, hệ thống **không báo tương đương**, mà trả về trạng thái `INCONCLUSIVE_HORIZON_EXCEEDED` và cổng CI trả `REVIEW_REQUIRED` (hoặc người duyệt tăng thanh chọn lên `K=5` để Z3 xuất ngay phản ví dụ ở đơn thứ 5).
+
+3. **"Với các điều khoản thực tế ngoài đời như 'Top 50 khách sớm nhất', 'Thứ Năm', hay 'Giới thiệu bạn bè nhận 30K sau 48h', Z3 có tô xanh nhầm không?"**
+   > **Trả lời:** Dạ không. Bất kỳ mệnh đề nào chứa khái niệm ngoài 12 chiều một khách hàng hoặc không ánh xạ được sang trường `PromoIR` đều tự động hạ xuống **Màu Cam (`UNMODELED`)**, đồng thời cổng CI chuyển sang `REVIEW_REQUIRED` cho đến khi nhân sự vận hành tích xác nhận đã kiểm tra dịch vụ tích hợp ngoài.
+
+4. **"Làm sao biết câu Thể lệ tiếng Việt do hệ thống gợi ý viết lại thực sự khớp Cấu hình chứ không chỉ chép JSON?"**
+   > **Trả lời:** Ở bước tạo bản vá kép (`patcher.py`), câu tiếng Việt sinh ra bắt buộc đi ngược lại qua bộ biên dịch từ đầu (`compile_deterministic_vi`) rồi mới đối chiếu bằng Z3 với `config_spec`. Chỉ khi bản dịch ngược độc lập đó chứng minh tương đương thì cờ `promise_patch_verified_equivalent` mới bật `True`.
+
+5. **"Bằng chứng nào để một Trưởng bộ phận Vận hành quyết định dùng công cụ này lâu dài?"**
+   > **Trả lời:** Tụi em không dùng con số ROI giả định để thuyết phục, mà thiết kế lộ trình **Shadow Pilot 4 tuần trên Staging** qua API `/ci-gate` (0 dữ liệu cá nhân, 0 ảnh hưởng luồng thanh toán) đo 3 chỉ số thực tế: số lỗi biên/đa bước bắt được trước khi lên Staging, thời gian duyệt trung bình mỗi chiến dịch, và tỷ lệ cảnh báo mơ hồ hợp lệ.

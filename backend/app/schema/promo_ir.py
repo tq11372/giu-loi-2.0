@@ -831,6 +831,15 @@ class EquivalenceVerificationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_equivalent: bool
+    verdict_status: Literal[
+        "EQUIVALENT_WITHIN_K",
+        "COUNTEREXAMPLE_FOUND",
+        "INCONCLUSIVE_HORIZON_EXCEEDED",
+        "SOLVER_TIMEOUT_UNKNOWN",
+    ] = "EQUIVALENT_WITHIN_K"
+    horizon_sufficient_for_caps: bool = True
+    required_min_horizon: int = Field(default=1, ge=1)
+    soundness_notice_vi: str = ""
     risk_type: DiscrepancyRiskType
     max_tx_horizon_checked: int = Field(ge=1, le=10)
     solve_time_ms: float = Field(ge=0.0)

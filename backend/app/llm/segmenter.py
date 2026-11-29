@@ -46,10 +46,12 @@ _UNMODELED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"(số lượng\s+(?:ưu đãi|quà tặng|ngân sách)\s+có hạn|kết thúc sớm khi hết ngân sách)",
+            r"(số lượng\s+(?:ưu đãi|quà tặng|ngân sách)\s+có hạn|kết thúc sớm khi hết ngân sách"
+            r"|\b\d+\s*(?:khách|người|suất|đơn)\s*(?:hàng\s+)?(?:sớm\s+nhất|đầu\s+tiên\s+trong\s+ngày)"
+            r"|\btop\s*\d+\b)",
             re.IGNORECASE,
         ),
-        "Phụ thuộc bộ đếm ngân sách toàn cục thời gian thực (Global Campaign Budget Counter).",
+        "Phụ thuộc bộ đếm ngân sách / giới hạn số suất toàn cục thời gian thực (Global Quota Race).",
     ),
     (
         re.compile(
@@ -57,6 +59,41 @@ _UNMODELED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
             re.IGNORECASE,
         ),
         "Quy định pháp lý về tính chất ví/thẻ quà tặng, không ảnh hưởng công thức tính số tiền.",
+    ),
+    (
+        re.compile(
+            r"(\bthứ\s+(?:hai|ba|tư|năm|sáu|bảy)\b|\bchủ\s+nhật\b|\bcuối\s+tuần\b)",
+            re.IGNORECASE,
+        ),
+        "Điều kiện lịch theo thứ trong tuần nằm ngoài khung ngày tuyến tính 0..30 của PromoIR — cần người duyệt.",
+    ),
+    (
+        re.compile(
+            r"(người\s+giới\s+thiệu|người\s+được\s+(?:mời|giới\s+thiệu)|nhập\s+mã\s+giới\s+thiệu)",
+            re.IGNORECASE,
+        ),
+        "Chương trình giới thiệu đa tác nhân (2 tài khoản liên kết) nằm ngoài phạm vi đơn khách hàng của PromoIR.",
+    ),
+    (
+        re.compile(
+            r"(mua\s+cả\s+.+\s+lẫn\s+|kèm\s+bắp\s+nước|\bbắp\s+nước\b|\bcombo\b)",
+            re.IGNORECASE,
+        ),
+        "Điều kiện giỏ hàng bắt buộc đồng hiện nhiều SKU cụ thể nằm ngoài mô hình tổng tiền giao dịch — cần duyệt.",
+    ),
+    (
+        re.compile(
+            r"(túi\s+thần\s+tài|sau\s+\d+\s*(?:giờ|ngày\s+làm\s+việc))",
+            re.IGNORECASE,
+        ),
+        "Điều kiện ví nhận thưởng chuyên biệt hoặc độ trễ ghi có sau giao dịch ngoài phạm vi tính số tiền.",
+    ),
+    (
+        re.compile(
+            r"(thẻ\s+ảo|prepaid|thẻ\s+trả\s+trước|qua\s+cổng\s+\w+|riêng\s+\w+\s+(?:giảm|hoàn)\s+\d+)",
+            re.IGNORECASE,
+        ),
+        "Điều kiện phân nhánh theo cổng trung gian / đầu BIN thẻ trả trước / dịch vụ con — cần người duyệt kiểm tra.",
     ),
 )
 

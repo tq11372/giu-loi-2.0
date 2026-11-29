@@ -1,20 +1,4 @@
-"""FastAPI Application & OpenAPI 3.1 Endpoints (`P3.1` - `P3.3`).
-
-Exposes the complete B2B & B2C Neuro-Symbolic API surface:
-- `GET  /api/v1/health`
-- `GET  /api/v1/schema/ui-metadata`
-- `GET  /api/v1/scenarios`
-- `POST /api/v1/parse-and-check-ambiguity`
-- `POST /api/v1/resolve-ambiguity`
-- `POST /api/v1/verify-equivalence` (and `/api/v1/verify`)
-- `GET  /api/v1/runs/{run_id}`
-- `POST /api/v1/campaigns/{campaign_id}/regression-tests`
-- `GET  /api/v1/campaigns/{campaign_id}/regression-tests`
-- `DELETE /api/v1/campaigns/{campaign_id}/regression-tests/{test_id}`
-- `POST /api/v1/campaigns/{campaign_id}/ci-gate`
-- `POST /api/v1/shopper/check` (and `/api/v1/shopper/optimize`)
-- `GET  /scalar` (Modern Interactive OpenAPI 3.1 Reference)
-"""
+"""FastAPI Application & OpenAPI 3.1 Endpoints (`P3.1` - `P3.3` — Red-Team Hardened)."""
 
 from __future__ import annotations
 
@@ -30,20 +14,41 @@ import z3
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.api.rate_limit import SlidingWindowRateLimiter
 from app.api.regression_export import (
     RegressionCaseDTO,
-    RegressionCaseRunOutcome,
     record_to_dto,
     render_go_test_code,
     render_junit5_java_code,
     render_postman_collection_json,
     render_pytest_suite_code,
     run_regression_cases,
+)
+from app.api.schemas import (
+    BannerExtractRequest,
+    BannerExtractResponse,
+    CiGateRequest,
+    CiGateResponse,
+    CreateRegressionCaseRequest,
+    HealthCheckResponse,
+    ImportLegacyConfigRequest,
+    MultiVoucherSplitRequest,
+    ParseAndAmbiguityRequest,
+    ParseAndAmbiguityResponse,
+    RegressionSuiteResponse,
+    ResolveAmbiguityRequest,
+    ResolveAmbiguityResponse,
+    ShopperApiResponse,
+    ShopperCheckRequest,
+    StackingVerifyRequest,
+    ThreeWayBannerVerifyRequest,
+    VerifyEquivalenceRequest,
+    VerifyEquivalenceResponse,
+    compute_spec_revision_hash,
+    compute_text_revision_hash,
 )
 from app.db.models import (
     DatabaseManager,
@@ -52,15 +57,9 @@ from app.db.models import (
     utc_now_iso,
 )
 from app.db.seed_scenarios import GoldenSeedScenario, build_golden_seed_scenarios
-from app.engine.blast_radius import (
-    BlastRadiusAssumptions,
-    BlastRadiusReport,
-    simulate_blast_radius,
-)
+from app.engine.blast_radius import simulate_blast_radius
 from app.engine.cart_optimizer import (
     MultiVoucherSplitResult,
-    ShopperCheckResult,
-    ShoppingCartItem,
     optimize_multi_voucher_order_split,
     optimize_shopper_cart,
 )
@@ -71,17 +70,8 @@ from app.engine.stacking_verifier import (
     verify_multi_campaign_stacking,
 )
 from app.engine.synthesizer import verify_equivalence
-from app.llm.ambiguity import (
-    AmbiguityQuestion,
-    apply_ambiguity_resolutions,
-    detect_ambiguities,
-)
-from app.llm.backtranslator import (
-    PlainViBullet,
-    RoundTripBackTranslation,
-    build_roundtrip_backtranslation,
-    render_plain_vi_bullets,
-)
+from app.llm.ambiguity import apply_ambiguity_resolutions, detect_ambiguities
+from app.llm.backtranslator import build_roundtrip_backtranslation, render_plain_vi_bullets
 from app.llm.compiler import VietnamesePromoCompiler
 from app.llm.legacy_adapter import (
     LegacyConfigImportResult,
@@ -93,213 +83,11 @@ from app.llm.orphan_checker import OrphanFinding, check_bidirectional_orphans
 from app.llm.patcher import DualPatchProposal, generate_verified_dual_patch
 from app.llm.providers import LLMProviderError
 from app.llm.vision_banner import (
-    BannerVisionExtractedPayload,
     ThreeWayBannerVerifyResponse,
     extract_banner_from_image,
     verify_banner_three_way,
 )
-from app.schema.promo_ir import (
-    CampaignSpec,
-    ClauseCoverageItem,
-    CustomerProfile,
-    EquivalenceVerificationResult,
-    TxEvent,
-)
-
-# =============================================================================
-# REQUEST & RESPONSE SCHEMAS (100% Typed for OpenAPI 3.1 -> TypeScript Codegen)
-# =============================================================================
-
-
-class HealthCheckResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    status: Literal["ok", "degraded"]
-    db_ok: bool
-    z3_ok: bool
-    z3_version: str
-    configured_llm_providers: list[str]
-
-
-class ParseAndAmbiguityRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    promise_text_vi: str = Field(min_length=5, max_length=8_000)
-    config_spec: CampaignSpec | None = None
-    campaign_id: str = Field(default="camp-studio", max_length=80)
-    prefer_llm: bool = True
-
-
-class ParseAndAmbiguityResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    compiled_promise_spec: CampaignSpec
-    compiler_engine: str
-    clause_coverage: list[ClauseCoverageItem]
-    ambiguity_questions: list[AmbiguityQuestion]
-    orphan_findings: list[OrphanFinding]
-    promise_plain_vi_bullets: list[PlainViBullet] = Field(default_factory=list)
-
-
-class ResolveAmbiguityRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    base_promise_spec: CampaignSpec
-    ambiguity_questions: list[AmbiguityQuestion]
-    resolutions: dict[str, Literal["A", "B"]]
-
-
-class ResolveAmbiguityResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    resolved_promise_spec: CampaignSpec
-
-
-class VerifyEquivalenceRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    promise_spec: CampaignSpec | None = None
-    promise_text_vi: str | None = Field(default=None, max_length=8_000)
-    config_spec: CampaignSpec
-    campaign_id: str = Field(default="camp-studio", max_length=80)
-    max_horizon: Annotated[int, Field(ge=1, le=5)] = 4
-    prefer_llm: bool = True
-    persist_run: bool = True
-    blast_assumptions: BlastRadiusAssumptions | None = None
-
-
-class VerifyEquivalenceResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    run_id: str
-    permalink_path: str
-    created_at_iso: str
-    campaign_id: str
-    promise_spec: CampaignSpec
-    config_spec: CampaignSpec
-    verification: EquivalenceVerificationResult
-    orphan_findings: list[OrphanFinding]
-    dual_patch: DualPatchProposal
-    regression_outcomes: list[RegressionCaseRunOutcome]
-    roundtrip_translation: RoundTripBackTranslation | None = None
-    blast_radius: BlastRadiusReport | None = None
-
-
-class CreateRegressionCaseRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(min_length=3, max_length=200)
-    source_direction: str = Field(default="BROKEN_PROMISE", max_length=40)
-    customer: CustomerProfile
-    transactions: list[TxEvent] = Field(min_length=1, max_length=6)
-    expected_final_reward_vnd: Annotated[int, Field(ge=0)]
-
-
-class RegressionSuiteResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    campaign_id: str
-    cases: list[RegressionCaseDTO]
-    pytest_code: str
-    junit5_java_code: str = ""
-    go_test_code: str = ""
-    postman_collection_json: str = ""
-
-
-class CiGateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    promise_spec: CampaignSpec
-    candidate_config_spec: CampaignSpec
-    max_horizon: Annotated[int, Field(ge=1, le=5)] = 4
-
-
-class CiGateResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    gate_decision: Literal["PASS", "BLOCK_RELEASE"]
-    is_formally_equivalent: bool
-    regression_passed_count: int
-    regression_failed_count: int
-    regression_outcomes: list[RegressionCaseRunOutcome]
-    verification: EquivalenceVerificationResult
-
-
-class ShopperCheckRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    promise_text_vi: str | None = Field(default=None, max_length=8_000)
-    campaign_spec: CampaignSpec | None = None
-    customer: CustomerProfile = Field(default_factory=CustomerProfile)
-    planned_tx: TxEvent
-    prior_transactions: list[TxEvent] = Field(default_factory=list, max_length=4)
-    max_topup_vnd: Annotated[int, Field(ge=0, le=2_000_000)] = 200_000
-    prefer_llm: bool = True
-
-
-class ShopperApiResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    compiled_spec: CampaignSpec
-    compiler_engine: str
-    result: ShopperCheckResult
-
-
-class ImportLegacyConfigRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    raw_json: dict[str, object]
-
-
-class StackingVerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    campaigns: list[StackableCampaignEntry] = Field(min_length=2, max_length=6)
-    max_subsidy_bps: Annotated[int, Field(ge=100, le=10_000)] = 3_000
-    max_horizon: Annotated[int, Field(ge=1, le=3)] = 2
-
-
-class MultiVoucherSplitRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[ShoppingCartItem] = Field(min_length=1, max_length=6)
-    voucher_specs: list[CampaignSpec] = Field(default_factory=list, max_length=6)
-    voucher_texts_vi: list[str] = Field(default_factory=list, max_length=6)
-    customer: CustomerProfile = Field(default_factory=CustomerProfile)
-    shipping_fee_per_order_vnd: Annotated[int, Field(ge=0, le=500_000)] = 15_000
-    checkout_minute: Annotated[int, Field(ge=0, le=1439)] = 730
-    prefer_llm: bool = False
-
-
-class BannerExtractRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    image_base64: str = Field(min_length=16)
-    mime_type: str = Field(default="image/png", max_length=60)
-    fallback_ocr_text_vi: str | None = Field(default=None, max_length=4_000)
-
-
-class BannerExtractResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    extraction_engine: str
-    extracted: BannerVisionExtractedPayload
-
-
-class ThreeWayBannerVerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    image_base64: str = Field(min_length=16)
-    mime_type: str = Field(default="image/png", max_length=60)
-    config_spec: CampaignSpec
-    detailed_terms_text_vi: str | None = Field(default=None, max_length=8_000)
-    fallback_ocr_text_vi: str | None = Field(default=None, max_length=4_000)
-    max_horizon: Annotated[int, Field(ge=1, le=4)] = 3
-
-
-# =============================================================================
-# APPLICATION FACTORY
-# =============================================================================
+from app.schema.promo_ir import CampaignSpec, CoverageTier, EquivalenceVerificationResult
 
 
 def get_db_session(request: Request) -> Generator[Session]:
@@ -316,24 +104,24 @@ def create_app(
     max_requests_per_min: int | None = None,
     compiler: VietnamesePromoCompiler | None = None,
 ) -> FastAPI:
-    """Create configured FastAPI instance with isolated DB & Rate Limiter."""
+    """Create configured FastAPI instance with isolated DB & hardened Rate Limiter."""
     db_manager = DatabaseManager(database_url=database_url)
     limit_rpm = max_requests_per_min or int(os.environ.get("RATE_LIMIT_PER_MIN", "180"))
+    trust_proxy = os.environ.get("TRUST_PROXY_HEADERS", "false").strip().lower() == "true"
     limiter = SlidingWindowRateLimiter(max_requests=limit_rpm, window_seconds=60.0)
     promo_compiler = compiler or VietnamesePromoCompiler()
     seed_scenarios = build_golden_seed_scenarios()
 
-    # Content-addressed cache for verification + patch bundles (<5ms preset reloads!)
     verify_cache: OrderedDict[str, tuple[EquivalenceVerificationResult, DualPatchProposal]] = (
         OrderedDict()
     )
 
     app = FastAPI(
         title="Giữ Lời 2.0 — Neuro-Symbolic Promotion & Policy Verifier API",
-        version="2.0.0",
+        version="2.1.0",
         description=(
             "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) "
-            "cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm Người tiêu dùng."
+            "cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm."
         ),
     )
     app.state.db_manager = db_manager
@@ -353,7 +141,7 @@ def create_app(
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         if request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/health":
-            forwarded = request.headers.get("x-forwarded-for")
+            forwarded = request.headers.get("x-forwarded-for") if trust_proxy else None
             client_ip = (
                 forwarded.split(",")[0].strip()
                 if forwarded
@@ -375,7 +163,6 @@ def create_app(
 
     @app.get("/scalar", include_in_schema=False)
     def scalar_docs() -> HTMLResponse:
-        """Render modern interactive Scalar OpenAPI 3.1 explorer."""
         html = """<!doctype html>
 <html>
   <head>
@@ -419,7 +206,6 @@ def create_app(
 
     @app.get("/api/v1/schema/ui-metadata", tags=["Schema"])
     def get_ui_schema_metadata() -> dict[str, object]:
-        """Return Single-Source-of-Truth `CampaignSpec` JSON Schema with `vi_label` metadata."""
         return CampaignSpec.model_json_schema()
 
     @app.get(
@@ -452,7 +238,7 @@ def create_app(
                     direction="PROMISE_ORPHAN_IN_CONFIG",
                     field_path="unmodeled",
                     severity="WARNING",
-                    message_vi=f'Điều khoản mở: "{txt}"',
+                    message_vi=f'Điều khoản mở cần người duyệt: "{txt}"',
                     action_recommendation_vi="Kiểm tra tích hợp ngoài hệ thống khuyến mãi.",
                 )
                 for txt in compiled.unmodeled_clauses
@@ -461,6 +247,8 @@ def create_app(
         return ParseAndAmbiguityResponse(
             compiled_promise_spec=compiled,
             compiler_engine=engine,
+            promise_text_hash=compute_text_revision_hash(req.promise_text_vi),
+            promise_spec_hash=compute_spec_revision_hash(compiled),
             clause_coverage=compiled.clause_coverage,
             ambiguity_questions=questions,
             orphan_findings=orphans,
@@ -480,34 +268,63 @@ def create_app(
             questions=req.ambiguity_questions,
             resolutions=dict(req.resolutions),
         )
-        return ResolveAmbiguityResponse(resolved_promise_spec=resolved)
+        return ResolveAmbiguityResponse(
+            resolved_promise_spec=resolved,
+            promise_spec_hash=compute_spec_revision_hash(resolved),
+        )
+
+    def _resolve_promise_input(
+        promise_spec: CampaignSpec | None,
+        promise_text_vi: str | None,
+        campaign_id: str,
+        prefer_llm: bool,
+    ) -> tuple[CampaignSpec, str, str]:
+        """Resolve `(p_spec, compiler_engine, text_hash)`.
+
+        CRITICAL STALE-STATE PREVENTION: If `promise_text_vi` is provided AND `promise_spec`
+        either is `None` or has a DIFFERENT normalized `source_text` than `promise_text_vi`,
+        ALWAYS re-compile fresh from `promise_text_vi` so edited text can NEVER be ignored!
+        """
+        if promise_text_vi is not None and promise_text_vi.strip():
+            txt_hash = compute_text_revision_hash(promise_text_vi)
+            if (
+                promise_spec is not None
+                and promise_spec.source_text is not None
+                and compute_text_revision_hash(promise_spec.source_text) == txt_hash
+            ):
+                return promise_spec, "resolved-spec", txt_hash
+            compiled, eng = promo_compiler.compile(
+                raw_text=promise_text_vi,
+                campaign_id=campaign_id,
+                prefer_llm=prefer_llm,
+            )
+            return compiled, eng, txt_hash
+
+        if promise_spec is not None:
+            return (
+                promise_spec,
+                "provided-spec",
+                compute_text_revision_hash(promise_spec.source_text),
+            )
+
+        raise HTTPException(
+            status_code=422,
+            detail="Phải cung cấp `promise_text_vi` hoặc `promise_spec`.",
+        )
 
     def _handle_verify(req: VerifyEquivalenceRequest, db: Session) -> VerifyEquivalenceResponse:
-        if req.promise_spec is not None:
-            p_spec = req.promise_spec
-        elif req.promise_text_vi is not None and req.promise_text_vi.strip():
-            p_spec, _ = promo_compiler.compile(
-                raw_text=req.promise_text_vi,
-                campaign_id=req.campaign_id,
-                prefer_llm=req.prefer_llm,
-            )
-        else:
-            raise HTTPException(
-                status_code=422,
-                detail="Phải cung cấp `promise_spec` hoặc `promise_text_vi`.",
-            )
+        p_spec, engine_used, txt_hash = _resolve_promise_input(
+            promise_spec=req.promise_spec,
+            promise_text_vi=req.promise_text_vi,
+            campaign_id=req.campaign_id,
+            prefer_llm=req.prefer_llm,
+        )
+        p_spec_hash = compute_spec_revision_hash(p_spec)
+        c_spec_hash = compute_spec_revision_hash(req.config_spec)
 
         cache_hash = hashlib.sha256(
             json.dumps(
-                {
-                    "p": p_spec.eligibility.model_dump(mode="json"),
-                    "pr": p_spec.reward.model_dump(mode="json"),
-                    "pc": p_spec.caps_and_lifecycle.model_dump(mode="json"),
-                    "c": req.config_spec.eligibility.model_dump(mode="json"),
-                    "cr": req.config_spec.reward.model_dump(mode="json"),
-                    "cc": req.config_spec.caps_and_lifecycle.model_dump(mode="json"),
-                    "h": req.max_horizon,
-                },
+                {"p": p_spec_hash, "c": c_spec_hash, "h": req.max_horizon},
                 sort_keys=True,
             ).encode("utf-8")
         ).hexdigest()
@@ -533,8 +350,11 @@ def create_app(
                 verify_cache.popitem(last=False)
 
         orphans = check_bidirectional_orphans(p_spec, req.config_spec)
+        has_open_clauses = bool(p_spec.unmodeled_clauses) or any(
+            cl.tier in (CoverageTier.UNMODELED, CoverageTier.AMBIGUOUS)
+            for cl in p_spec.clause_coverage
+        )
 
-        # Replay any locked regression cases for `campaign_id`
         reg_rows = list(
             db.scalars(
                 select(RegressionTestCaseRecord).where(
@@ -549,6 +369,7 @@ def create_app(
             verification=ver_res,
             config_spec=req.config_spec,
             assumptions=req.blast_assumptions,
+            has_unmodeled_or_ambiguous=has_open_clauses,
         )
 
         run_id = str(uuid.uuid4())
@@ -558,6 +379,11 @@ def create_app(
             permalink_path=f"/api/v1/runs/{run_id}",
             created_at_iso=now_iso,
             campaign_id=req.campaign_id,
+            compiler_engine_used=engine_used,
+            input_source_mode=req.input_source_mode,
+            promise_text_hash=txt_hash,
+            promise_spec_hash=p_spec_hash,
+            config_spec_hash=c_spec_hash,
             promise_spec=p_spec,
             config_spec=req.config_spec,
             verification=ver_res,
@@ -688,8 +514,14 @@ def create_app(
         req: CiGateRequest,
         db: DbSession,
     ) -> CiGateResponse:
-        ver = verify_equivalence(
+        p_spec, eng_used, txt_hash = _resolve_promise_input(
             promise_spec=req.promise_spec,
+            promise_text_vi=req.promise_text_vi,
+            campaign_id=campaign_id,
+            prefer_llm=req.prefer_llm,
+        )
+        ver = verify_equivalence(
+            promise_spec=p_spec,
             config_spec=req.candidate_config_spec,
             max_horizon=req.max_horizon,
         )
@@ -705,12 +537,46 @@ def create_app(
         passed_cnt = sum(1 for o in outcomes if o.passed)
         failed_cnt = len(outcomes) - passed_cnt
 
-        gate: Literal["PASS", "BLOCK_RELEASE"] = (
-            "PASS" if (ver.is_equivalent and failed_cnt == 0) else "BLOCK_RELEASE"
+        has_unmodeled = bool(p_spec.unmodeled_clauses) or any(
+            cl.tier == CoverageTier.UNMODELED for cl in p_spec.clause_coverage
         )
+        has_ambiguous = any(cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage)
+
+        gate: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
+        if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
+            gate = "BLOCK_RELEASE"
+            reason = (
+                "CHẶN PHÁT HÀNH: Phát hiện phản ví dụ lệch tiền hoặc trượt bài test hồi quy."
+            )
+        elif ver.verdict_status in ("INCONCLUSIVE_HORIZON_EXCEEDED", "SOLVER_TIMEOUT_UNKNOWN"):
+            gate = "REVIEW_REQUIRED"
+            reason = ver.soundness_notice_vi
+        elif has_ambiguous:
+            gate = "REVIEW_REQUIRED"
+            reason = "CẦN DUYỆT THỦ CÔNG: Văn bản còn mệnh đề mơ hồ chưa được người phụ trách chốt."
+        elif has_unmodeled and not req.acknowledged_unmodeled_clauses:
+            gate = "REVIEW_REQUIRED"
+            reason = (
+                "CẦN DUYỆT THỦ CÔNG: Văn bản chứa điều khoản ngoài phạm vi 12 chiều PromoIR "
+                "(màu cam) chưa được xác nhận kiểm tra tích hợp ngoài."
+            )
+        else:
+            gate = "PASS"
+            reason = (
+                f"ĐẠT CỔNG CI/CD: Tương đương toán học trong phạm vi K ≤ {ver.max_tx_horizon_checked} "
+                f"và vượt qua {passed_cnt}/{len(outcomes)} bài test hồi quy."
+            )
+
         return CiGateResponse(
             gate_decision=gate,
+            gate_reason_vi=reason,
+            compiler_engine_used=eng_used,
+            promise_text_hash=txt_hash,
+            promise_spec_hash=compute_spec_revision_hash(p_spec),
+            config_spec_hash=compute_spec_revision_hash(req.candidate_config_spec),
             is_formally_equivalent=ver.is_equivalent,
+            has_unmodeled_clauses=has_unmodeled,
+            has_unresolved_ambiguity=has_ambiguous,
             regression_passed_count=passed_cnt,
             regression_failed_count=failed_cnt,
             regression_outcomes=outcomes,

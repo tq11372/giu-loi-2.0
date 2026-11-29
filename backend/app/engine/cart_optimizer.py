@@ -189,6 +189,7 @@ def optimize_shopper_cart(
     pins.extend(
         [
             sym_k.created_day == world.ival(target_tx.created_day),
+            sym_k.created_minute >= world.ival(target_tx.created_minute),
             sym_k.payment_lag_minutes == zero,
             sym_k.shipping_fee == world.ival(target_tx.shipping_fee),
             sym_k.category_code == world.ival(enum_to_code(target_tx.category, CATEGORY_ORDER)),
@@ -345,6 +346,37 @@ class MultiVoucherSplitResult(BaseModel):
     headline_advice_vi: str
 
 
+def _build_tx_for_voucher(
+    sub_items: list[ShoppingCartItem],
+    voucher: CampaignSpec,
+    tx_index: int,
+    created_minute: int,
+    shipping_fee_vnd: int,
+    payment_source: PaymentSource,
+) -> TxEvent | None:
+    """Build a permutation-invariant `TxEvent` over ONLY items matching `voucher`'s categories.
+
+    If `sub_items` contains mixed categories (e.g. `FNB 50k + ECOMMERCE 60k`) and `voucher`
+    only allows `FNB`, ONLY the `50k` of `FNB` items counts toward `gross_amount` — regardless
+    of item order in the list! If zero items match `voucher`'s categories, returns `None`.
+    """
+    allowed_cats = set(voucher.eligibility.allowed_categories)
+    matching = [it for it in sub_items if it.category in allowed_cats]
+    if not matching:
+        return None
+    canonical_cat = sorted(matching, key=lambda x: x.category.value)[0].category
+    return TxEvent(
+        tx_index=tx_index,
+        created_day=0,
+        created_minute=created_minute,
+        gross_amount=sum(i.price_vnd for i in matching),
+        shipping_fee=shipping_fee_vnd,
+        category=canonical_cat,
+        payment_source=payment_source,
+        status=TxStatus.SUCCESS,
+    )
+
+
 def _eval_two_order_plan(
     sub1_items: list[ShoppingCartItem],
     sub2_items: list[ShoppingCartItem],
@@ -357,37 +389,50 @@ def _eval_two_order_plan(
     checkout_minute: int,
 ) -> tuple[int, int]:
     """Deterministically evaluate `(reward_order_1, reward_order_2)` respecting order state."""
-    tx1 = TxEvent(
-        tx_index=1,
-        created_day=0,
-        created_minute=checkout_minute,
-        gross_amount=sum(i.price_vnd for i in sub1_items),
-        shipping_fee=shipping_fee_per_order_vnd,
-        category=sub1_items[0].category,
-        payment_source=ps1,
-        status=TxStatus.SUCCESS,
-    )
     min2 = min(1439, checkout_minute + 5)
-    tx2 = TxEvent(
-        tx_index=2,
-        created_day=0,
-        created_minute=min2,
-        gross_amount=sum(i.price_vnd for i in sub2_items),
-        shipping_fee=shipping_fee_per_order_vnd,
-        category=sub2_items[0].category,
-        payment_source=ps2,
-        status=TxStatus.SUCCESS,
+    tx1_for_v1 = _build_tx_for_voucher(
+        sub1_items, v1, 1, checkout_minute, shipping_fee_per_order_vnd, ps1
+    )
+    tx2_for_v2 = _build_tx_for_voucher(
+        sub2_items, v2, 2, min2, shipping_fee_per_order_vnd, ps2
     )
 
     if v1.campaign_id == v2.campaign_id:
-        trace_both = evaluate_campaign(v1, customer, [tx1, tx2])
-        return trace_both.steps[0].final_net_reward, trace_both.steps[1].final_net_reward
+        # Even if one sub-order has 0 matching items for `v1`, Order #1 still occurred as a paid order!
+        fallback_tx1 = tx1_for_v1 or TxEvent(
+            tx_index=1,
+            created_day=0,
+            created_minute=checkout_minute,
+            gross_amount=sum(i.price_vnd for i in sub1_items),
+            shipping_fee=shipping_fee_per_order_vnd,
+            category=sorted(sub1_items, key=lambda x: x.category.value)[0].category,
+            payment_source=ps1,
+            status=TxStatus.SUCCESS,
+        )
+        fallback_tx2 = tx2_for_v2 or TxEvent(
+            tx_index=2,
+            created_day=0,
+            created_minute=min2,
+            gross_amount=sum(i.price_vnd for i in sub2_items),
+            shipping_fee=shipping_fee_per_order_vnd,
+            category=sorted(sub2_items, key=lambda x: x.category.value)[0].category,
+            payment_source=ps2,
+            status=TxStatus.SUCCESS,
+        )
+        trace_both = evaluate_campaign(v1, customer, [fallback_tx1, fallback_tx2])
+        r1 = trace_both.steps[0].final_net_reward if tx1_for_v1 is not None else 0
+        r2 = trace_both.steps[1].final_net_reward if tx2_for_v2 is not None else 0
+        return r1, r2
 
-    r1 = evaluate_campaign(v1, customer, [tx1]).steps[0].final_net_reward
+    r1 = (
+        evaluate_campaign(v1, customer, [tx1_for_v1]).steps[0].final_net_reward
+        if tx1_for_v1 is not None
+        else 0
+    )
 
-    # After Order #1 succeeds, customer has 1 completed platform transaction:
-    # - Any other `require_new_user` onboarding voucher or `FIRST_SUCCESSFUL_TX` / `FIRST_ATTEMPTED_TX`
-    #   sees that Order #1 already happened!
+    if tx2_for_v2 is None:
+        return r1, 0
+
     seq2 = v2.eligibility.order_sequence_mode
     if seq2 in (OrderSequenceMode.FIRST_SUCCESSFUL_TX, OrderSequenceMode.FIRST_ATTEMPTED_TX):
         r2 = 0
@@ -402,13 +447,13 @@ def _eval_two_order_plan(
                 }
             )
             r2 = evaluate_campaign(
-                v2_relaxed, c2, [tx2.model_copy(update={"tx_index": 1})]
+                v2_relaxed, c2, [tx2_for_v2.model_copy(update={"tx_index": 1})]
             ).steps[0].final_net_reward
         else:
             r2 = 0
     else:
         c2 = customer.model_copy(update={"is_new_user": False})
-        r2 = evaluate_campaign(v2, c2, [tx2.model_copy(update={"tx_index": 1})]).steps[
+        r2 = evaluate_campaign(v2, c2, [tx2_for_v2.model_copy(update={"tx_index": 1})]).steps[
             0
         ].final_net_reward
 
@@ -430,7 +475,7 @@ def optimize_multi_voucher_order_split(
 
     total_merch = sum(i.price_vnd for i in items)
 
-    # 1. Evaluate ALL Merged 1-Order candidates `(v, ps)`
+    # 1. Evaluate ALL Merged 1-Order candidates `(v, ps)` (permutation-invariant category subtotal!)
     best_merge_reward = -1
     best_merge_v = vouchers[0]
     best_merge_ps = PaymentSource.MOMO_WALLET
@@ -438,17 +483,14 @@ def optimize_multi_voucher_order_split(
     for v in vouchers:
         candidate_sources = v.eligibility.allowed_payment_sources or [PaymentSource.MOMO_WALLET]
         for ps in candidate_sources:
-            tx_merged = TxEvent(
-                tx_index=1,
-                created_day=0,
-                created_minute=checkout_minute,
-                gross_amount=total_merch,
-                shipping_fee=shipping_fee_per_order_vnd,
-                category=items[0].category,
-                payment_source=ps,
-                status=TxStatus.SUCCESS,
+            tx_merged = _build_tx_for_voucher(
+                items, v, 1, checkout_minute, shipping_fee_per_order_vnd, ps
             )
-            rw = evaluate_campaign(v, customer, [tx_merged]).steps[0].final_net_reward
+            rw = (
+                evaluate_campaign(v, customer, [tx_merged]).steps[0].final_net_reward
+                if tx_merged is not None
+                else 0
+            )
             if rw > best_merge_reward:
                 best_merge_reward = rw
                 best_merge_v = v

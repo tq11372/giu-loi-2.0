@@ -117,18 +117,21 @@ def extract_all_vnd_amounts(text: str) -> list[int]:
 
 
 _CATEGORY_KEYWORDS: tuple[tuple[TxCategory, tuple[str, ...]], ...] = (
-    (TxCategory.BILL_ELECTRIC, ("điện", "hóa đơn điện", "tiền điện")),
-    (TxCategory.BILL_WATER, ("nước", "hóa đơn nước", "tiền nước")),
+    (TxCategory.BILL_ELECTRIC, ("hóa đơn điện", "tiền điện", "điện, nước", "điện nước", "điện,")),
+    (TxCategory.BILL_WATER, ("hóa đơn nước", "tiền nước", "điện, nước", "điện nước", "cấp nước")),
     (TxCategory.TELECOM_TOPUP, ("viễn thông", "thẻ cào", "nạp điện thoại", "data 3g", "4g")),
     (TxCategory.P2P_TRANSFER, ("chuyển tiền", "chuyển khoản", "p2p")),
     (TxCategory.SUPERMARKET, ("siêu thị", "bách hóa", "cửa hàng tiện lợi")),
     (TxCategory.FNB, ("ẩm thực", "ăn uống", "nhà hàng", "cà phê", "trà sữa", "f&b")),
     (TxCategory.MOVIE, ("vé xem phim", "vé phim", "rạp phim")),
-    (TxCategory.ECOMMERCE, ("tmđt", "thương mại điện tử", "sàn tmđt")),
+    (TxCategory.ECOMMERCE, ("tmđt", "thương mại điện tử", "sàn tmđt", "đơn online")),
 )
 
 _SOURCE_REGEXES: tuple[tuple[PaymentSource, re.Pattern[str]], ...] = (
-    (PaymentSource.POSTPAID_WALLET, re.compile(r"ví\s+trả\s+sau|trả\s+sau", re.IGNORECASE)),
+    (
+        PaymentSource.POSTPAID_WALLET,
+        re.compile(r"ví\s+trả\s+sau|(?<!thực\s)trả\s+sau(?!\s+(?:giảm|khi|trừ))", re.IGNORECASE),
+    ),
     (
         PaymentSource.CREDIT_CARD,
         re.compile(r"thẻ\s+tín\s+dụng|credit\s+card|visa|mastercard", re.IGNORECASE),
@@ -139,7 +142,10 @@ _SOURCE_REGEXES: tuple[tuple[PaymentSource, re.Pattern[str]], ...] = (
     ),
     (
         PaymentSource.MOMO_WALLET,
-        re.compile(r"bằng\s+ví(?!\s+trả\s+sau)|số\s+dư\s+ví|ví\s+điện\s+tử", re.IGNORECASE),
+        re.compile(
+            r"bằng\s+ví(?!\s+trả\s+sau)|bằng\s+momo|qua\s+ví\s+momo|số\s+dư\s+ví|ví\s+điện\s+tử",
+            re.IGNORECASE,
+        ),
     ),
 )
 
@@ -182,7 +188,10 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     unmodeled: list[str] = []
 
     # 1. Customer profile rules
-    if re.search(r"khách hàng mới|bạn mới|lần đầu sử dụng", lower):
+    if re.search(
+        r"khách\s+hàng\s+mới|bạn\s+mới|lần\s+đầu\s+(?:sử\s+dụng|thanh\s+toán)|vừa\s+đăng\s+ký|mới\s+đăng\s+ký",
+        lower,
+    ):
         elig.require_new_user = True
     if re.search(r"ekyc|định danh|sinh trắc học", lower):
         elig.require_kyc = True
@@ -212,7 +221,10 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
         lower,
     ):
         elig.order_sequence_mode = OrderSequenceMode.FIRST_SUCCESSFUL_TX
-    elif re.search(r"(?:đơn|giao dịch)\s+(?:hàng\s+)?đầu\s+tiên", lower):
+    elif re.search(
+        r"(?:đơn|giao\s+dịch)\s+(?:hàng\s+|mua\s+|online\s+|thanh\s+toán\s+)*đầu\s+tiên",
+        lower,
+    ):
         elig.order_sequence_mode = OrderSequenceMode.FIRST_QUALIFYING
 
     # 3. Tiered vs Percentage vs Fixed Reward & Threshold
@@ -250,7 +262,11 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             reward.reward_type = RewardType.PERCENTAGE
             pct_val = float(pct_m.group(1).replace(",", "."))
             reward.rate_bps = min(10_000, max(0, int(round(pct_val * 100))))
-            cap_m = re.search(rf"tối\s+đa\s+{_MONEY_CAPTURE}", nfc_text, re.IGNORECASE)
+            cap_m = re.search(
+                rf"(?:tối\s+đa|đến)\s+{_MONEY_CAPTURE}",
+                nfc_text[pct_m.end() :],
+                re.IGNORECASE,
+            ) or re.search(rf"tối\s+đa\s+{_MONEY_CAPTURE}", nfc_text, re.IGNORECASE)
             if cap_m:
                 parsed_cap = parse_vnd_amount(cap_m.group(1))
                 if parsed_cap is not None:
@@ -373,7 +389,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
         elig.start_day = min(29, max(0, int(day_start_m.group(1))))
 
     day_end_m = re.search(
-        r"(?:đến|tới)(?:\s+hết)?(?:\s+\d{1,2}:\d{2})?\s+ngày\s+(?:thứ\s+)?(\d{1,2})",
+        r"(?:đến|tới)(?:\s+hết)?(?:\s+\d{1,2}:\d{2})?(?:\s+đầu)?\s+ngày\s+(?:thứ\s+)?(\d{1,2})",
         lower,
     )
     if day_end_m:
@@ -412,12 +428,14 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
 
     if "thu hồi 100%" in lower or "thu hồi toàn bộ ưu đãi nếu phát sinh bất kỳ" in lower:
         caps.clawback_policy = ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND
+    elif "chỉ thu hồi" in lower and "toàn bộ" in lower:
+        caps.clawback_policy = ClawbackPolicy.CLAWBACK_FULL_REFUND_ONLY
     elif "không thu hồi" in lower:
         caps.clawback_policy = ClawbackPolicy.NONE_KEEP_ALL
     else:
         caps.clawback_policy = ClawbackPolicy.RECOMPUTE_ON_REMAINING
 
-    if re.search(r"khôi\s+phục\s+lượt|hoàn\s+lại\s+lượt", lower):
+    if re.search(r"(?<!không\s)(?:khôi\s+phục\s+lượt|hoàn\s+lại\s+lượt)", lower):
         caps.quota_consumption_mode = QuotaConsumptionMode.RESTORE_ON_FULL_CLAWBACK
 
     # 10. Annotate ClauseCoverageItems with mapped paths & formal summaries
@@ -458,10 +476,64 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             summaries.append(
                 f"{elig.time_reference_mode} [{elig.daily_window_start_minute}..{elig.daily_window_end_minute}]"
             )
+        if any(
+            w in cl_l
+            for w in (
+                "khách hàng mới",
+                "bạn mới",
+                "ekyc",
+                "định danh",
+                "liên kết ngân hàng",
+                "sinh viên",
+                "vip",
+                "vừa đăng ký",
+            )
+        ):
+            paths.append("eligibility.customer_profile")
+            summaries.append(f"new_user={elig.require_new_user}, kyc={elig.require_kyc}")
+        if any(
+            w in cl_l
+            for w in (
+                "ví",
+                "ngân hàng",
+                "thẻ tín dụng",
+                "trả sau",
+                "siêu thị",
+                "ẩm thực",
+                "ăn uống",
+                "vé phim",
+                "rạp phim",
+                "điện",
+                "nước",
+                "viễn thông",
+                "chuyển tiền",
+                "đối tác",
+                "đồng thời",
+                "danh mục",
+                "nguồn tiền",
+            )
+        ):
+            paths.append("eligibility.scope")
+            summaries.append(
+                f"cats={len(elig.allowed_categories)}, sources={len(elig.allowed_payment_sources)}"
+            )
 
+        # SAFETY INVARIANT: Never mark an unmapped clause as FORMALIZED (Green)!
         if not paths:
-            paths.append("eligibility")
-            summaries.append("Điều kiện áp dụng chung")
+            unmodeled.append(cl.text)
+            enriched_clauses.append(
+                cl.model_copy(
+                    update={
+                        "tier": CoverageTier.UNMODELED,
+                        "mapped_paths": [],
+                        "formal_summary": "",
+                        "warning_note": (
+                            "Mệnh đề chưa ánh xạ được sang 12 chiều PromoIR — cần người duyệt kiểm tra thủ công."
+                        ),
+                    }
+                )
+            )
+            continue
 
         enriched_clauses.append(
             cl.model_copy(
@@ -527,15 +599,32 @@ class VietnamesePromoCompiler:
                 user_prompt=user_prompt,
             )
             merged_clauses: list[ClauseCoverageItem] = []
+            merged_unmodeled = list(det_spec.unmodeled_clauses)
             for cl in det_spec.clause_coverage:
                 if cl.tier == CoverageTier.UNMODELED:
                     merged_clauses.append(cl)
                 else:
                     paths = llm_core.clause_paths_by_id.get(cl.clause_id, cl.mapped_paths)
                     summ = llm_core.clause_summaries_by_id.get(cl.clause_id, cl.formal_summary)
-                    merged_clauses.append(
-                        cl.model_copy(update={"mapped_paths": paths, "formal_summary": summ})
-                    )
+                    if not paths:
+                        if cl.text not in merged_unmodeled:
+                            merged_unmodeled.append(cl.text)
+                        merged_clauses.append(
+                            cl.model_copy(
+                                update={
+                                    "tier": CoverageTier.UNMODELED,
+                                    "mapped_paths": [],
+                                    "formal_summary": "",
+                                    "warning_note": (
+                                        "Mệnh đề ngoài phạm vi mô hình hóa tự động — cần người duyệt."
+                                    ),
+                                }
+                            )
+                        )
+                    else:
+                        merged_clauses.append(
+                            cl.model_copy(update={"mapped_paths": paths, "formal_summary": summ})
+                        )
             compiled = CampaignSpec(
                 campaign_id=campaign_id,
                 campaign_name=llm_core.campaign_name,
@@ -544,7 +633,7 @@ class VietnamesePromoCompiler:
                 reward=llm_core.reward,
                 caps_and_lifecycle=llm_core.caps_and_lifecycle,
                 clause_coverage=merged_clauses,
-                unmodeled_clauses=det_spec.unmodeled_clauses,
+                unmodeled_clauses=merged_unmodeled,
             )
             return compiled, provider_name
         except LLMProviderError:

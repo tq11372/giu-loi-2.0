@@ -34,11 +34,14 @@
 
 - **Giai đoạn 7 (`P7.1 -> P7.6`) — Bộ Nâng Cấp Thực Chiến v2.5 & Kết Nối Gemini API Thật (DONE):**
   - Đã cấu hình khóa `GEMINI_API_KEY` (Free tier từ Google AI Studio) vào `.env` (đã chặn `.gitignore`) kèm bộ nạp `.env` tự động trong [providers.py](backend/app/llm/providers.py).
-  - [backtranslator.py](backend/app/llm/backtranslator.py): Dịch ngược kiểm chứng tiếng Việt bình dân 7 chiều + Semantic Diff.
-  - [blast_radius.py](backend/app/engine/blast_radius.py): Mô phỏng tốc độ cháy quỹ (`VNĐ/giờ`, phút cạn quỹ, ticket CSKH) & phân loại `SEV-1`.
-  - [legacy_adapter.py](backend/app/llm/legacy_adapter.py) & [regression_export.py](backend/app/api/regression_export.py): Nhập JSON CMS MoMo / Talon.One + xuất `pytest`, `Java 21 JUnit 5`, `Golang Test`, `Postman Collection v2.1`.
-  - [stacking_verifier.py](backend/app/engine/stacking_verifier.py): Kiểm tra chồng chéo đa chiến dịch & săn lỗ hổng âm tiền bằng Z3 (`QF_LIA`).
-  - [cart_optimizer.py](backend/app/engine/cart_optimizer.py) & [vision_banner.py](backend/app/llm/vision_banner.py): Tối ưu tách/gộp đơn đa voucher theo thứ tự thanh toán (có tính phí ship) + Đọc ảnh Banner đối chiếu 3 chiều qua Gemini Vision + giao diện [EnterprisePowerTools.tsx](frontend/src/components/studio/EnterprisePowerTools.tsx).
+  - [backtranslator.py](backend/app/llm/backtranslator.py), [blast_radius.py](backend/app/engine/blast_radius.py), [legacy_adapter.py](backend/app/llm/legacy_adapter.py), [stacking_verifier.py](backend/app/engine/stacking_verifier.py), [vision_banner.py](backend/app/llm/vision_banner.py).
+
+- **Giai đoạn 8 (`Red-Team Hardening`) — Vá Triệt Để 100% Báo Cáo Thẩm Định Độc Lập (DONE):**
+  - **Khóa phiên bản SHA-256 & Xóa lỗi trạng thái cũ (`20k -> 80k`):** [schemas.py](backend/app/api/schemas.py), [main.py](backend/app/api/main.py), [page.tsx](frontend/src/app/page.tsx).
+  - **Trung thực phạm vi `K` (`cap 4 vs cap 5` ở `K=4`) & tách `z3.unknown`:** [synthesizer.py](backend/app/engine/synthesizer.py), [VerificationResultsPanel.tsx](frontend/src/components/results/VerificationResultsPanel.tsx) (`EQUIVALENT_WITHIN_K`, `INCONCLUSIVE_HORIZON_EXCEEDED`, `SOLVER_TIMEOUT_UNKNOWN`, `REVIEW_REQUIRED`).
+  - **Chống tô Xanh giả & Kiểm chứng vòng lặp thật cho bản vá văn bản (`B061`):** [segmenter.py](backend/app/llm/segmenter.py), [compiler.py](backend/app/llm/compiler.py), [patcher.py](backend/app/llm/patcher.py), [real_world_stress_test.py](benchmarks/real_world_stress_test.py).
+  - **Vá 4 lỗi cục bộ & Độc lập file `pytest` xuất ra:** `_to_bool` cho `"false"` trong [legacy_adapter.py](backend/app/llm/legacy_adapter.py), chặn lùi giờ `< checkout` + bất biến thứ tự món trộn ngành trong [cart_optimizer.py](backend/app/engine/cart_optimizer.py), ràng buộc chồng mã cùng hóa đơn trong [stacking_verifier.py](backend/app/engine/stacking_verifier.py), nhúng fixture mặc định trong [regression_export.py](backend/app/api/regression_export.py).
+  - **Kiểm kê toàn bộ Lockfile & Đóng gói ZIP sạch `.env`:** [audit_licenses.py](backend/scripts/audit_licenses.py), [license_audit.md](deliverables/license_audit.md), [build_clean_submission_zip.py](backend/scripts/build_clean_submission_zip.py), [test_redteam_audit_fixes.py](backend/tests/test_redteam_audit_fixes.py).
 
 ## 2. Đang làm dở
 - **Không còn hạng mục nào làm dở.** Toàn bộ `P1.1 -> P6.4` đã hoàn tất 100%, pass toàn bộ kiểm thử (`ruff`, `mypy --strict`, `pytest`, `Hypothesis`, `tsc --noEmit`, `next build`, `audit_licenses`).

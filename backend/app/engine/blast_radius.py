@@ -61,11 +61,54 @@ def simulate_blast_radius(
     verification: EquivalenceVerificationResult,
     config_spec: CampaignSpec,
     assumptions: BlastRadiusAssumptions | None = None,
+    has_unmodeled_or_ambiguous: bool = False,
 ) -> BlastRadiusReport:
     """Compute financial burn rate & CSKH ticket surge from Z3 verification witnesses."""
     params = assumptions or BlastRadiusAssumptions()
 
-    if verification.is_equivalent or verification.risk_type == DiscrepancyRiskType.EQUIVALENT:
+    if verification.verdict_status in (
+        "INCONCLUSIVE_HORIZON_EXCEEDED",
+        "SOLVER_TIMEOUT_UNKNOWN",
+    ):
+        return BlastRadiusReport(
+            severity="SEV-2_HIGH_RISK",
+            release_recommendation="HOLD_FOR_PATCH",
+            assumptions=params,
+            per_witness_overpay_vnd=0,
+            per_witness_underpay_vnd=0,
+            estimated_hourly_budget_leak_vnd=0,
+            minutes_to_drain_budget=None,
+            affected_users_per_hour=0,
+            estimated_cskh_tickets_per_day=0,
+            estimated_cskh_ops_cost_per_day_vnd=0,
+            executive_headline_vi=verification.soundness_notice_vi,
+            breakdown_notes_vi=[
+                f"Đã kiểm tra K ≤ {verification.max_tx_horizon_checked}, nhưng cần tối thiểu "
+                f"K = {verification.required_min_horizon} để bao phủ hết giới hạn lượt/tổng tiền.",
+            ],
+        )
+
+    if verification.is_equivalent and verification.risk_type == DiscrepancyRiskType.EQUIVALENT:
+        if has_unmodeled_or_ambiguous:
+            return BlastRadiusReport(
+                severity="SEV-2_HIGH_RISK",
+                release_recommendation="HOLD_FOR_PATCH",
+                assumptions=params,
+                per_witness_overpay_vnd=0,
+                per_witness_underpay_vnd=0,
+                estimated_hourly_budget_leak_vnd=0,
+                minutes_to_drain_budget=None,
+                affected_users_per_hour=0,
+                estimated_cskh_tickets_per_day=0,
+                estimated_cskh_ops_cost_per_day_vnd=0,
+                executive_headline_vi=(
+                    f"KHỚP TRONG PHẠM VI K ≤ {verification.max_tx_horizon_checked} NHƯNG CÒN ĐIỀU KHOẢN "
+                    "MƠ HỒ / NGOÀI MÔ HÌNH CẦN NGƯỜI DUYỆT."
+                ),
+                breakdown_notes_vi=[
+                    "Các chiều đã mô hình hóa khớp nhau, nhưng văn bản chứa điều khoản mở ngoài PromoIR.",
+                ],
+            )
         return BlastRadiusReport(
             severity="SEV-0_VERIFIED_SAFE",
             release_recommendation="ALLOW_RELEASE",
@@ -78,10 +121,11 @@ def simulate_blast_radius(
             estimated_cskh_tickets_per_day=0,
             estimated_cskh_ops_cost_per_day_vnd=0,
             executive_headline_vi=(
-                "AN TOÀN TUYỆT ĐỐI (SEV-0): 0đ thất thoát ngân sách, 0 ca khiếu nại lệch thể lệ."
+                f"ĐẠT KIỂM CHỨNG TRONG PHẠM VI K ≤ {verification.max_tx_horizon_checked} GIAO DỊCH "
+                "(0 phản ví dụ trên 12 chiều mô hình hóa)."
             ),
             breakdown_notes_vi=[
-                "Z3 đã chứng minh tương đương toán học trên toàn bộ không gian giao dịch.",
+                verification.soundness_notice_vi,
             ],
         )
 

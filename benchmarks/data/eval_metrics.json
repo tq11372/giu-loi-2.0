@@ -1,7 +1,8 @@
 {
   "dataset_size": 200,
   "equivalence_and_bug_cases": 170,
-  "ambiguous_cases": 30,
+  "ambiguous_positive_cases": 30,
+  "ambiguous_clean_negative_cases": 60,
   "traditional_qa_3carts": {
     "precision_pct": 100.0,
     "recall_pct": 3.64,
@@ -21,6 +22,8 @@
     "false_positive_rate_pct": 0.0,
     "oracle_verified_witness_rate_pct": 100.0,
     "ambiguity_recall_pct": 100.0,
-    "avg_end_to_end_latency_ms": 64.58
+    "ambiguity_precision_pct": 100.0,
+    "ambiguity_false_positive_rate_pct": 0.0,
+    "avg_end_to_end_latency_ms": 89.83
   }
 }

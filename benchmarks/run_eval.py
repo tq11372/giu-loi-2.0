@@ -169,18 +169,30 @@ def run_benchmark_evaluation() -> dict[str, object]:
         else:
             gl_tn += 1
 
-    # Ambiguity Detection Evaluation (30 ambiguous + 60 explicit clean cases)
-    amb_detected = 0
+    # Ambiguity Detection Evaluation (30 positive ambiguous + 60 explicit clean negative cases)
+    clean_equiv_rows = [r for r in rows if r["split"] == "EQUIVALENT"]
+    amb_tp = 0
     for r in ambiguous_rows:
         comp = compile_deterministic_vi(str(r["promise_text_vi"]))
         qs = detect_ambiguities(comp)
         if any(q.pattern_code == r["expected_ambiguity_code"] for q in qs):
-            amb_detected += 1
+            amb_tp += 1
+    amb_fn = len(ambiguous_rows) - amb_tp
+
+    amb_fp = 0
+    for r in clean_equiv_rows:
+        comp_clean = compile_deterministic_vi(str(r["promise_text_vi"]))
+        qs_clean = detect_ambiguities(comp_clean)
+        if len(qs_clean) > 0:
+            amb_fp += 1
+    amb_tn = len(clean_equiv_rows) - amb_fp
+    amb_prf = _compute_prf1(amb_tp, amb_fp, amb_fn, amb_tn)
 
     metrics = {
         "dataset_size": len(rows),
         "equivalence_and_bug_cases": len(equiv_and_bug_rows),
-        "ambiguous_cases": len(ambiguous_rows),
+        "ambiguous_positive_cases": len(ambiguous_rows),
+        "ambiguous_clean_negative_cases": len(clean_equiv_rows),
         "traditional_qa_3carts": _compute_prf1(qa_tp, qa_fp, qa_fn, qa_tn),
         "surface_lexical_baseline": _compute_prf1(surf_tp, surf_fp, surf_fn, surf_tn),
         "giu_loi_2_neuro_symbolic": {
@@ -188,7 +200,9 @@ def run_benchmark_evaluation() -> dict[str, object]:
             "oracle_verified_witness_rate_pct": round(
                 (gl_exact_witness_verified / max(1, gl_tp)) * 100, 2
             ),
-            "ambiguity_recall_pct": round((amb_detected / len(ambiguous_rows)) * 100, 2),
+            "ambiguity_recall_pct": amb_prf["recall_pct"],
+            "ambiguity_precision_pct": amb_prf["precision_pct"],
+            "ambiguity_false_positive_rate_pct": amb_prf["false_positive_rate_pct"],
             "avg_end_to_end_latency_ms": round(
                 sum(gl_latencies_ms) / len(gl_latencies_ms), 2
             ),
@@ -205,20 +219,22 @@ def run_benchmark_evaluation() -> dict[str, object]:
 
     report_md = f"""# Báo Cáo Thực Nghiệm Đối Chứng Trên `GiữLời-Bench 200`
 
-- **Tổng quy mô bộ dữ liệu:** `{len(rows)}` cặp chiến dịch tiếng Việt sạch SHTT 100% (`60` Chuẩn khớp · `60` Lỗi thất hứa · `50` Lỗ hổng trục lợi ngân sách · `30` Câu mơ hồ ngữ nghĩa).
-- **Cách đo lường:** Chạy tự động đầu-cuối (End-to-End) trực tiếp từ văn bản tiếng Việt thô `promise_text_vi` đối chiếu với `config_spec`, tái lập 100% bằng lệnh `uv run python ../benchmarks/run_eval.py`.
+- **Phạm vi & Bản chất bộ dữ liệu (Khai báo minh bạch):** `{len(rows)}` cặp chiến dịch tiếng Việt tổng hợp có kiểm soát (`60` Tương đương · `60` Lỗi thất hứa · `50` Lỗ hổng rò rỉ · `30` Mơ hồ ngữ nghĩa) dùng để kiểm tra hồi quy bộ biên dịch ngữ pháp + bộ giải `Z3` ở phạm vi `K ≤ 3`.
+- **Phân tách độ trễ thực tế:** Con số `{gl_m['avg_end_to_end_latency_ms']:.2f} ms` đo đường ống **Ngữ pháp tất định + Z3 Optimize + Python Oracle** chạy cục bộ. Khi bật gọi trực tiếp LLM qua mạng (`gemini-2.5-flash`) cho câu tự do ngoài mẫu, độ trễ mạng thực tế từ `~2 – 14 giây` (xem thêm phép thử 5 câu công khai tại `benchmarks/real_world_stress_test.py`).
 
-## Bảng Kết Quả So Sánh Định Lượng (170 Ca Kiểm Chứng Tương Đương & Săn Lỗi)
+## 1. Bảng Kết Quả So Sánh Định Lượng (170 Ca Kiểm Chứng Tương Đương & Săn Lỗi Ở `K ≤ 3`)
 
-| Phương pháp kiểm chứng | Precision (%) | Recall — Tỷ lệ bắt trúng lỗi (%) | F1 Score (%) | Báo lỗi giả — FPR (%) | Độ chính xác số học Phản ví dụ (%) |
+| Phương pháp kiểm chứng | Precision (%) | Recall — Tỷ lệ bắt lỗi (%) | F1 Score (%) | Báo lỗi giả — FPR (%) | Khớp Python Oracle (%) |
 |---|---:|---:|---:|---:|---:|
-| **1. Kiểm thử QA Truyền thống (3 giỏ hàng mẫu Happy-Path)** | {qa_m['precision_pct']:.2f}% | {qa_m['recall_pct']:.2f}% | {qa_m['f1_pct']:.2f}% | {qa_m['false_positive_rate_pct']:.2f}% | N/A (Không sinh được chuỗi nhiều đơn) |
-| **2. So khớp Từ khóa / Bề mặt không có Z3 (Surface Baseline)** | {sf_m['precision_pct']:.2f}% | {sf_m['recall_pct']:.2f}% | {sf_m['f1_pct']:.2f}% | {sf_m['false_positive_rate_pct']:.2f}% | N/A (Đoán số, không chứng minh) |
-| **3. Giữ Lời 2.0 (Compiler + Z3 Optimize + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
+| **1. Baseline 3 giỏ hàng mẫu đơn lẻ (Happy-Path)** | {qa_m['precision_pct']:.2f}% | {qa_m['recall_pct']:.2f}% | {qa_m['f1_pct']:.2f}% | {qa_m['false_positive_rate_pct']:.2f}% | N/A |
+| **2. Heuristic so khớp bề mặt không có Z3** | {sf_m['precision_pct']:.2f}% | {sf_m['recall_pct']:.2f}% | {sf_m['f1_pct']:.2f}% | {sf_m['false_positive_rate_pct']:.2f}% | N/A |
+| **3. Giữ Lời 2.0 (Grammar + Z3 Optimize + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
 
-## Chỉ Số Bổ Sung Của Giữ Lời 2.0
-- **Tỷ lệ phát hiện đúng câu chữ mơ hồ (trên 30 ca mơ hồ `AMBIGUOUS`):** **`{gl_m['ambiguity_recall_pct']:.2f}%`** (100% câu hỏi bật ra đều có bằng chứng lệch tiền từ Z3).
-- **Thời gian xử lý trung bình đầu-cuối (Biên dịch ngữ pháp + Giải Z3 Optimize + Đối chứng Oracle):** **`{gl_m['avg_end_to_end_latency_ms']:.2f} ms / chiến dịch`**.
+## 2. Đánh Giá Hai Chiều Bộ Dò Mơ Hồ (`30` Ca Dương + `60` Ca Âm Đã Ghi Đủ Điều Kiện)
+- **Recall trên 30 ca mơ hồ (`AMBIGUOUS`):** **`{gl_m['ambiguity_recall_pct']:.2f}%`** (`{amb_tp}/{len(ambiguous_rows)}` ca).
+- **Precision trên tổng `90` ca âm + dương:** **`{gl_m['ambiguity_precision_pct']:.2f}%`**.
+- **Tỷ lệ báo động giả trên 60 ca đã ghi đủ điều kiện (`FPR`):** **`{gl_m['ambiguity_false_positive_rate_pct']:.2f}%`** (`{amb_fp}/{len(clean_equiv_rows)}` ca).
+- **Thời gian xử lý trung bình (Grammar + Z3 + Oracle):** **`{gl_m['avg_end_to_end_latency_ms']:.2f} ms / chiến dịch`**.
 """
     (repo_root / "benchmarks" / "BENCHMARK_REPORT.md").write_text(
         report_md, encoding="utf-8"

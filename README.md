@@ -69,11 +69,11 @@ uv run python -m scripts.audit_licenses
 ### 4.2. Khai báo Tài sản có sẵn (Điều 12.5 & Điều 28.1)
 - Dự án được khởi tạo mới hoàn toàn trong thời gian cuộc thi (sau ngày công bố đề 20/11/2026). Không sử dụng sản phẩm đã phát triển từ trước; chỉ sử dụng cấu trúc khung khởi tạo tiêu chuẩn của `FastAPI` và `Next.js App Router`.
 
-### 4.3. Danh sách Thư viện Mã nguồn mở & Giấy phép (Điều 28.3 — 100% Sạch Bản quyền)
-Xem báo cáo kiểm toán tự động chi tiết tại `deliverables/license_audit.md`. Toàn bộ thư viện runtime đều mang giấy phép dễ dãi (MIT / BSD / ISC / Apache-2.0 / SIL OFL 1.1), **0 gói GPL/AGPL/LGPL/SSPL**:
+### 4.3. Danh sách Thư viện Mã nguồn mở & Giấy phép (Điều 28.3 — Đã kiểm kê toàn bộ Lockfile)
+Xem báo cáo kiểm kê tự động toàn bộ `38` gói Python và `137` mục `frontend/package-lock.json` tại `deliverables/license_audit.md` (`0` gói `AGPL` / `SSPL` / `Commons Clause` / `GPL` đơn phương):
 - **Backend:** `fastapi` (MIT), `pydantic` (MIT), `z3-solver` (MIT — Microsoft Research), `sqlalchemy` (MIT), `pg8000` (BSD-3-Clause), `httpx` (BSD-3-Clause), `uvicorn` (BSD-3-Clause).
-- **Frontend:** `next` (MIT), `react` / `react-dom` (MIT), `lucide-react` (ISC), `tailwindcss` (MIT), phông chữ `Be Vietnam Pro` & `JetBrains Mono` (SIL Open Font License 1.1).
-- **Dev/Testing:** `pytest` (MIT), `mypy` (MIT), `ruff` (MIT), `hypothesis` (MPL-2.0, chỉ dùng trong môi trường kiểm thử phát triển).
+- **Frontend:** `next` (MIT), `react` / `react-dom` (MIT), `lucide-react` (ISC), `tailwindcss` (MIT).
+- **Khai báo minh bạch gói Copyleft yếu bắc cầu (Tuân thủ Điều 28.3):** `hypothesis` & `certifi` (`MPL-2.0` trong môi trường kiểm thử Python); các gói nhị phân nền tảng tùy chọn `@img/sharp-libvips-*` (`LGPL-3.0-or-later`, đi kèm Next.js, không chỉnh sửa mã nguồn gốc và dự án cấu hình `images.unoptimized: true`).
 
 ### 4.4. Khai báo Công cụ AI sử dụng (Điều 28.4)
 - **Trong quá trình phát triển:** Sử dụng trợ lý lập trình AI **Google Antigravity** (hỗ trợ viết mã, sinh bộ kiểm thử tự động và rà soát kiến trúc dưới sự chỉ đạo, kiểm duyệt của đội thi).

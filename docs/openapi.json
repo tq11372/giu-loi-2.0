@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Giữ Lời 2.0 — Neuro-Symbolic Promotion & Policy Verifier API",
-    "description": "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm Người tiêu dùng.",
-    "version": "2.0.0"
+    "description": "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm.",
+    "version": "2.1.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -33,7 +33,6 @@
           "Schema"
         ],
         "summary": "Get Ui Schema Metadata",
-        "description": "Return Single-Source-of-Truth `CampaignSpec` JSON Schema with `vi_label` metadata.",
         "operationId": "get_ui_schema_metadata_api_v1_schema_ui_metadata_get",
         "responses": {
           "200": {
@@ -1377,23 +1376,51 @@
       "CiGateRequest": {
         "properties": {
           "promise_spec": {
-            "$ref": "#/components/schemas/CampaignSpec"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promise_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Text Vi"
           },
           "candidate_config_spec": {
             "$ref": "#/components/schemas/CampaignSpec"
           },
           "max_horizon": {
             "type": "integer",
-            "maximum": 5.0,
+            "maximum": 6.0,
             "minimum": 1.0,
             "title": "Max Horizon",
             "default": 4
+          },
+          "prefer_llm": {
+            "type": "boolean",
+            "title": "Prefer Llm",
+            "default": true
+          },
+          "acknowledged_unmodeled_clauses": {
+            "type": "boolean",
+            "title": "Acknowledged Unmodeled Clauses",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "promise_spec",
           "candidate_config_spec"
         ],
         "title": "CiGateRequest"
@@ -1404,13 +1431,49 @@
             "type": "string",
             "enum": [
               "PASS",
+              "REVIEW_REQUIRED",
               "BLOCK_RELEASE"
             ],
             "title": "Gate Decision"
           },
+          "gate_reason_vi": {
+            "type": "string",
+            "title": "Gate Reason Vi",
+            "default": ""
+          },
+          "compiler_engine_used": {
+            "type": "string",
+            "title": "Compiler Engine Used",
+            "default": "provided-spec"
+          },
+          "promise_text_hash": {
+            "type": "string",
+            "title": "Promise Text Hash",
+            "default": ""
+          },
+          "promise_spec_hash": {
+            "type": "string",
+            "title": "Promise Spec Hash",
+            "default": ""
+          },
+          "config_spec_hash": {
+            "type": "string",
+            "title": "Config Spec Hash",
+            "default": ""
+          },
           "is_formally_equivalent": {
             "type": "boolean",
             "title": "Is Formally Equivalent"
+          },
+          "has_unmodeled_clauses": {
+            "type": "boolean",
+            "title": "Has Unmodeled Clauses",
+            "default": false
+          },
+          "has_unresolved_ambiguity": {
+            "type": "boolean",
+            "title": "Has Unresolved Ambiguity",
+            "default": false
           },
           "regression_passed_count": {
             "type": "integer",
@@ -1742,7 +1805,7 @@
           "promise_patch_verified_equivalent"
         ],
         "title": "DualPatchProposal",
-        "description": "Storytelling + 2 Closed-Loop Z3-Verified Remediation Options."
+        "description": "Storytelling + 2 Remediation Options with True Round-Trip Compilation Check."
       },
       "EligibilityRule": {
         "properties": {
@@ -1937,6 +2000,33 @@
           "is_equivalent": {
             "type": "boolean",
             "title": "Is Equivalent"
+          },
+          "verdict_status": {
+            "type": "string",
+            "enum": [
+              "EQUIVALENT_WITHIN_K",
+              "COUNTEREXAMPLE_FOUND",
+              "INCONCLUSIVE_HORIZON_EXCEEDED",
+              "SOLVER_TIMEOUT_UNKNOWN"
+            ],
+            "title": "Verdict Status",
+            "default": "EQUIVALENT_WITHIN_K"
+          },
+          "horizon_sufficient_for_caps": {
+            "type": "boolean",
+            "title": "Horizon Sufficient For Caps",
+            "default": true
+          },
+          "required_min_horizon": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Required Min Horizon",
+            "default": 1
+          },
+          "soundness_notice_vi": {
+            "type": "string",
+            "title": "Soundness Notice Vi",
+            "default": ""
           },
           "risk_type": {
             "$ref": "#/components/schemas/DiscrepancyRiskType"
@@ -2617,6 +2707,14 @@
             "type": "string",
             "title": "Compiler Engine"
           },
+          "promise_text_hash": {
+            "type": "string",
+            "title": "Promise Text Hash"
+          },
+          "promise_spec_hash": {
+            "type": "string",
+            "title": "Promise Spec Hash"
+          },
           "clause_coverage": {
             "items": {
               "$ref": "#/components/schemas/ClauseCoverageItem"
@@ -2651,6 +2749,8 @@
         "required": [
           "compiled_promise_spec",
           "compiler_engine",
+          "promise_text_hash",
+          "promise_spec_hash",
           "clause_coverage",
           "ambiguity_questions",
           "orphan_findings"
@@ -3002,12 +3102,17 @@
         "properties": {
           "resolved_promise_spec": {
             "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "promise_spec_hash": {
+            "type": "string",
+            "title": "Promise Spec Hash"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "resolved_promise_spec"
+          "resolved_promise_spec",
+          "promise_spec_hash"
         ],
         "title": "ResolveAmbiguityResponse"
       },
@@ -3853,7 +3958,7 @@
           },
           "max_horizon": {
             "type": "integer",
-            "maximum": 5.0,
+            "maximum": 6.0,
             "minimum": 1.0,
             "title": "Max Horizon",
             "default": 4
@@ -3867,6 +3972,15 @@
             "type": "boolean",
             "title": "Persist Run",
             "default": true
+          },
+          "input_source_mode": {
+            "type": "string",
+            "enum": [
+              "PRESET_CURATED_IR",
+              "LIVE_TEXT_COMPILER"
+            ],
+            "title": "Input Source Mode",
+            "default": "LIVE_TEXT_COMPILER"
           },
           "blast_assumptions": {
             "anyOf": [
@@ -3903,6 +4017,35 @@
           "campaign_id": {
             "type": "string",
             "title": "Campaign Id"
+          },
+          "compiler_engine_used": {
+            "type": "string",
+            "title": "Compiler Engine Used",
+            "default": "provided-spec"
+          },
+          "input_source_mode": {
+            "type": "string",
+            "enum": [
+              "PRESET_CURATED_IR",
+              "LIVE_TEXT_COMPILER"
+            ],
+            "title": "Input Source Mode",
+            "default": "LIVE_TEXT_COMPILER"
+          },
+          "promise_text_hash": {
+            "type": "string",
+            "title": "Promise Text Hash",
+            "default": ""
+          },
+          "promise_spec_hash": {
+            "type": "string",
+            "title": "Promise Spec Hash",
+            "default": ""
+          },
+          "config_spec_hash": {
+            "type": "string",
+            "title": "Config Spec Hash",
+            "default": ""
           },
           "promise_spec": {
             "$ref": "#/components/schemas/CampaignSpec"

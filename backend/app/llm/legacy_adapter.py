@@ -185,8 +185,23 @@ def _to_int(val: object, default: int = 0) -> int:
         return val
     if isinstance(val, float):
         return int(round(val))
-    if isinstance(val, str) and val.strip().isdigit():
+    if isinstance(val, str) and val.strip().lstrip("-").isdigit():
         return int(val.strip())
+    return default
+
+
+def _to_bool(val: object, default: bool = False) -> bool:
+    """Safely parse booleans from JSON primitives and string flags ('false'/'0'/'no' -> False)."""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        norm = val.strip().lower()
+        if norm in ("true", "1", "yes", "y", "on"):
+            return True
+        if norm in ("false", "0", "no", "n", "off", "null", "none", ""):
+            return False
     return default
 
 
@@ -262,7 +277,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
     # Customer flags
     for nu_key in ("onlyNewUser", "requireNewUser", "isNewUserOnly"):
         if nu_key in flat:
-            el.require_new_user = bool(flat[nu_key])
+            el.require_new_user = _to_bool(flat[nu_key], False)
             mark(
                 nu_key,
                 flat[nu_key],
@@ -282,7 +297,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
             f"Cấp KYC >= {lvl} ánh xạ sang bắt buộc eKYC",
         )
     elif "requireKyc" in flat:
-        el.require_kyc = bool(flat["requireKyc"])
+        el.require_kyc = _to_bool(flat["requireKyc"], False)
         mark(
             "requireKyc",
             flat["requireKyc"],
@@ -325,7 +340,9 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
             break
 
     if "strictGreater" in flat:
-        el.threshold_op = ComparisonOp.GT if bool(flat["strictGreater"]) else ComparisonOp.GTE
+        el.threshold_op = (
+            ComparisonOp.GT if _to_bool(flat["strictGreater"], False) else ComparisonOp.GTE
+        )
         mark(
             "strictGreater",
             flat["strictGreater"],
@@ -382,7 +399,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
                     "Danh sách nguồn tiền thanh toán hợp lệ",
                 )
 
-    if "allowPostpaid" in flat and flat["allowPostpaid"] is False:
+    if "allowPostpaid" in flat and not _to_bool(flat["allowPostpaid"], True):
         el.allowed_payment_sources = [
             p for p in el.allowed_payment_sources if p != PaymentSource.POSTPAID_WALLET
         ] or [PaymentSource.MOMO_WALLET]

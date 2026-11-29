@@ -217,14 +217,16 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             )
         )
 
-    # Pattern 6: Silent on partial refund clawback
+    # Pattern 6: Refund mentioned without specifying partial vs full refund behavior
+    mentions_refund_vaguely = bool(re.search(r"hoàn\s+đơn|trả\s+hàng|đổi\s+trả", lower))
     explicit_refund_rule = bool(
         re.search(
-            r"hoàn\s*hủy|hoàn\s*/\s*trả|hoàn\s+tiền\s+một\s+phần|thu\s+hồi|giá\s+trị\s+còn\s+lại",
+            r"hoàn\s*hủy|hoàn\s*/\s*trả|hoàn\s+tiền\s+một\s+phần|thu\s+hồi\s+100%"
+            r"|chỉ\s+thu\s+hồi.*?toàn\s+bộ|giá\s+trị\s+(?:đơn\s+)?còn\s+lại|không\s+thu\s+hồi",
             lower,
         )
     )
-    if not explicit_refund_rule and base_spec.eligibility.min_amount > 0:
+    if mentions_refund_vaguely and not explicit_refund_rule and base_spec.eligibility.min_amount > 0:
         spec_recomp = base_spec.model_copy(deep=True)
         spec_recomp.caps_and_lifecycle.clawback_policy = ClawbackPolicy.RECOMPUTE_ON_REMAINING
         spec_full_cb = base_spec.model_copy(deep=True)
@@ -233,7 +235,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             (
                 "AMB_REFUND_CLAWBACK",
                 "Nếu khách hoàn trả một phần đơn hàng nhưng phần hàng giữ lại vẫn đạt ngưỡng tối thiểu, khách có được giữ ưu đãi tương ứng không?",
-                "hoàn",
+                "trả hàng",
                 spec_recomp,
                 "Có (Tính lại điều kiện & mức thưởng trên giá trị đơn hàng còn lại)",
                 spec_full_cb,
@@ -263,11 +265,12 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             )
         )
 
-    # Pattern 8: Percentage reward without rounding specification
+    # Pattern 8: Fractional percentage reward (e.g. 7.5%, 12.5%) without rounding specification
     if (
         base_spec.reward.reward_type.value == "PERCENTAGE"
         and "làm tròn" not in lower
         and base_spec.reward.rate_bps > 0
+        and (base_spec.reward.rate_bps % 100 != 0)
     ):
         spec_floor = base_spec.model_copy(deep=True)
         spec_floor.reward.rounding_mode = RoundingMode.FLOOR
