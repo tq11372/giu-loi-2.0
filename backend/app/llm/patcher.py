@@ -1,0 +1,332 @@
+"""Counterexample Storyteller & Closed-Loop Verified Dual Patch Generator (`P2.5`).
+
+Guarantee (Radar #5 — Closed-Loop Patch Verification):
+Before returning any proposed patch (`patched_config_spec` or `patched_promise_spec`),
+this module re-runs `verify_equivalence` in Z3 to confirm `0` remaining counterexamples
+(`verified_zero_counterexamples == True`). A patch that still leaves an edge-case hole
+can NEVER slip through unverified!
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.engine.synthesizer import verify_equivalence
+from app.schema.promo_ir import (
+    ALL_CATEGORIES,
+    ALL_PAYMENT_SOURCES,
+    AmountBasis,
+    CampaignSpec,
+    ClawbackPolicy,
+    ComparisonOp,
+    CounterexampleWitness,
+    EquivalenceVerificationResult,
+    MonetaryCapBehavior,
+    OrderSequenceMode,
+    QuotaConsumptionMode,
+    RewardType,
+    TimeReferenceMode,
+    TxStatus,
+)
+
+
+class FieldPatchDiff(BaseModel):
+    """Exact JSON-path difference between Promise spec and Config spec."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field_path: str
+    promise_value: object
+    config_value: object
+
+
+class DualPatchProposal(BaseModel):
+    """Storytelling + 2 Closed-Loop Z3-Verified Remediation Options."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    executive_summary_vi: str = Field(
+        description="Giải thích súc tích tối đa 3 câu về nguyên nhân gốc và hậu quả tiền bạc."
+    )
+    field_diffs: list[FieldPatchDiff]
+    # Option 1: Fix system configuration to honor the customer-facing Promise
+    patched_config_spec: CampaignSpec
+    config_patch_verified_equivalent: bool
+    # Option 2: Rewrite Vietnamese T&C unambiguously so Promise matches intended Config
+    rewritten_promise_text_vi: str
+    patched_promise_spec: CampaignSpec
+    promise_patch_verified_equivalent: bool
+
+
+def compute_spec_field_diffs(
+    promise_spec: CampaignSpec, config_spec: CampaignSpec
+) -> list[FieldPatchDiff]:
+    """Compute structural differences across `eligibility`, `reward`, and `caps_and_lifecycle`."""
+    diffs: list[FieldPatchDiff] = []
+    for section in ("eligibility", "reward", "caps_and_lifecycle"):
+        p_sec = getattr(promise_spec, section).model_dump(mode="json")
+        c_sec = getattr(config_spec, section).model_dump(mode="json")
+        for key, p_val in p_sec.items():
+            c_val = c_sec.get(key)
+            # Compare order-insensitively for set-like enum lists
+            if isinstance(p_val, list) and isinstance(c_val, list) and key.startswith("allowed_"):
+                if set(p_val) != set(c_val):
+                    diffs.append(
+                        FieldPatchDiff(
+                            field_path=f"{section}.{key}",
+                            promise_value=p_val,
+                            config_value=c_val,
+                        )
+                    )
+            elif p_val != c_val:
+                diffs.append(
+                    FieldPatchDiff(
+                        field_path=f"{section}.{key}",
+                        promise_value=p_val,
+                        config_value=c_val,
+                    )
+                )
+    return diffs
+
+
+def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
+    """Deterministically synthesize crystal-clear, loophole-free Vietnamese T&C from `spec`."""
+    el = spec.eligibility
+    rw = spec.reward
+    cp = spec.caps_and_lifecycle
+
+    # 1. Reward headline
+    if rw.reward_type == RewardType.FIXED:
+        rew_str = f"Hoàn {rw.fixed_amount:,}đ"
+    elif rw.reward_type == RewardType.PERCENTAGE:
+        pct = rw.rate_bps / 100
+        cap_part = f", tối đa {rw.per_tx_cap:,}đ/giao dịch" if rw.per_tx_cap is not None else ""
+        rew_str = f"Hoàn {pct:g}% (quy tắc {rw.rounding_mode}{cap_part})"
+    else:
+        tier_parts = []
+        for t in rw.tiers:
+            op_w = "từ" if t.threshold_op == ComparisonOp.GTE else "trên"
+            if t.tier_reward_type == "FIXED":
+                tier_parts.append(f"đơn {op_w} {t.min_amount:,}đ hoàn {t.fixed_amount:,}đ")
+            else:
+                tier_parts.append(f"đơn {op_w} {t.min_amount:,}đ hoàn {t.rate_bps / 100:g}%")
+        rew_str = "Ưu đãi theo bậc: " + "; ".join(tier_parts)
+
+    # 2. Sequence & Threshold
+    basis_map = {
+        AmountBasis.GROSS: "tổng tiền hàng gốc trước giảm giá phụ",
+        AmountBasis.NET_EXCL_SHIPPING: "tiền hàng thực trả sau khi trừ giảm giá phụ (chưa gồm phí ship)",
+        AmountBasis.NET_INCL_SHIPPING: "tổng thanh toán bao gồm phí giao hàng",
+    }
+    op_word = "đạt từ" if el.threshold_op == ComparisonOp.GTE else "lớn hơn (trên)"
+    thresh_clause = (
+        f"có giá trị ({basis_map[el.threshold_basis]}) {op_word} {el.min_amount:,}đ"
+        if el.min_amount > 0
+        else "hợp lệ"
+    )
+
+    seq_map = {
+        OrderSequenceMode.ALL_QUALIFYING: f"cho mỗi giao dịch thanh toán thành công {thresh_clause}.",
+        OrderSequenceMode.FIRST_QUALIFYING: (
+            f"cho giao dịch đầu tiên của khách hàng thỏa mãn điều kiện {thresh_clause} "
+            "(các giao dịch trước đó chưa đạt điều kiện không làm mất quyền)."
+        ),
+        OrderSequenceMode.FIRST_SUCCESSFUL_TX: (
+            f"nếu giao dịch thanh toán thành công đầu tiên của khách hàng {thresh_clause} "
+            "(nếu giao dịch thành công đầu tiên không đạt điều kiện, ưu đãi chấm dứt; đơn hủy trước thanh toán không làm mất lượt)."
+        ),
+        OrderSequenceMode.FIRST_ATTEMPTED_TX: (
+            f"chỉ áp dụng duy nhất trên đơn khởi tạo đầu tiên của tài khoản {thresh_clause} "
+            "(nếu đơn đầu tiên bị hủy hoặc dưới ngưỡng sẽ mất quyền hưởng ưu đãi)."
+        ),
+        OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX: (
+            f"dành riêng cho giao dịch thanh toán thành công thứ {el.exact_nth_order} {thresh_clause}."
+        ),
+    }
+
+    sentences: list[str] = [f"{rew_str} {seq_map[el.order_sequence_mode]}"]
+
+    # 3. Customer & Scope restrictions
+    scope_notes: list[str] = []
+    if el.require_new_user:
+        scope_notes.append("chỉ áp dụng khách hàng mới")
+    if el.require_kyc:
+        scope_notes.append("tài khoản đã xác thực eKYC")
+    if set(el.allowed_categories) != set(ALL_CATEGORIES):
+        cats = ", ".join(c.value for c in el.allowed_categories)
+        scope_notes.append(f"danh mục áp dụng: {cats}")
+    if set(el.allowed_payment_sources) != set(ALL_PAYMENT_SOURCES):
+        srcs = ", ".join(s.value for s in el.allowed_payment_sources)
+        scope_notes.append(f"nguồn tiền: {srcs}")
+    if el.require_partner_whitelist:
+        scope_notes.append("tại đối tác nằm trong danh sách chỉ định")
+    if not el.allow_stacking_other_promos:
+        scope_notes.append("không áp dụng đồng thời chương trình khuyến mãi khác")
+    if scope_notes:
+        sentences.append("Điều kiện phạm vi: " + "; ".join(scope_notes) + ".")
+
+    # 4. Time window
+    if (
+        el.start_day > 0
+        or el.end_day < 30
+        or el.daily_window_start_minute > 0
+        or el.daily_window_end_minute < 1439
+        or not el.end_day_inclusive
+    ):
+        t_ref = (
+            "thời điểm thanh toán thành công"
+            if el.time_reference_mode == TimeReferenceMode.PAID_TIME
+            else "thời điểm tạo đơn hàng"
+        )
+        end_desc = (
+            f"đến hết 23:59 ngày {el.end_day}"
+            if el.end_day_inclusive
+            else f"đến 00:00 đầu ngày {el.end_day}"
+        )
+        h1, m1 = divmod(el.daily_window_start_minute, 60)
+        h2, m2 = divmod(el.daily_window_end_minute, 60)
+        sentences.append(
+            f"Thời gian ghi nhận theo {t_ref}: từ ngày {el.start_day} {end_desc}, "
+            f"khung giờ {h1:02d}:{m1:02d} - {h2:02d}:{m2:02d}."
+        )
+
+    # 5. Caps & Refund Clawback
+    cap_parts: list[str] = []
+    if cp.max_uses_per_day is not None:
+        cap_parts.append(f"tối đa {cp.max_uses_per_day} lượt/ngày")
+    if cp.max_uses_campaign is not None:
+        cap_parts.append(f"tối đa {cp.max_uses_campaign} lượt/toàn chương trình")
+    if cp.max_total_reward_per_user is not None:
+        mode_str = (
+            "chi phần hạn mức còn dư"
+            if cp.monetary_cap_behavior == MonetaryCapBehavior.CLIP
+            else "từ chối nếu vượt hạn mức còn lại"
+        )
+        cap_parts.append(f"tổng thưởng tối đa {cp.max_total_reward_per_user:,}đ/khách ({mode_str})")
+
+    cb_map = {
+        ClawbackPolicy.RECOMPUTE_ON_REMAINING: (
+            "khi hoàn/trả hàng, hệ thống tính lại điều kiện và mức thưởng trên giá trị đơn còn lại"
+        ),
+        ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND: (
+            "thu hồi 100% tiền thưởng nếu đơn phát sinh bất kỳ hoàn trả một phần hay toàn bộ"
+        ),
+        ClawbackPolicy.CLAWBACK_FULL_REFUND_ONLY: (
+            "chỉ thu hồi tiền thưởng khi hoàn đơn toàn bộ, giữ nguyên khi hoàn một phần"
+        ),
+        ClawbackPolicy.NONE_KEEP_ALL: "không thu hồi tiền thưởng khi phát sinh hoàn trả",
+    }
+    restore_str = (
+        "khôi phục lại lượt ưu đãi nếu khoản thưởng bị thu hồi hết"
+        if cp.quota_consumption_mode == QuotaConsumptionMode.RESTORE_ON_FULL_CLAWBACK
+        else "không hoàn lại lượt dùng sau khi đã thanh toán"
+    )
+    cap_parts.append(cb_map[cp.clawback_policy])
+    cap_parts.append(restore_str)
+    sentences.append("Giới hạn & hoàn hủy: " + "; ".join(cap_parts) + ".")
+
+    return " ".join(sentences)
+
+
+def _describe_witness_sentence(w: CounterexampleWitness) -> str:
+    tx_summaries: list[str] = []
+    for tx in w.transactions:
+        st_note = ""
+        if tx.status == TxStatus.CANCELLED:
+            st_note = " (đã hủy)"
+        elif tx.status == TxStatus.REFUNDED_PARTIAL:
+            st_note = f" (hoàn 1 phần {tx.refund_amount:,}đ)"
+        elif tx.status == TxStatus.REFUNDED_FULL:
+            st_note = " (hoàn toàn bộ)"
+        tx_summaries.append(f"Đơn #{tx.tx_index} = {tx.gross_amount:,}đ{st_note}")
+
+    chain = " -> ".join(tx_summaries)
+    p_tot = w.promise_trace.total_final_reward
+    c_tot = w.config_trace.total_final_reward
+    if w.direction == "BROKEN_PROMISE":
+        return (
+            f"Rủi ro Thất hứa: Với chuỗi [{chain}], Thể lệ hứa trả {p_tot:,}đ nhưng Cấu hình "
+            f"chỉ chi {c_tot:,}đ (khách thiệt {p_tot - c_tot:,}đ)."
+        )
+    return (
+        f"Lỗ hổng Rò rỉ Ngân sách: Với chuỗi [{chain}], Thể lệ chỉ cho phép {p_tot:,}đ nhưng "
+        f"Cấu hình chi tới {c_tot:,}đ (thất thoát {c_tot - p_tot:,}đ/khách)."
+    )
+
+
+def generate_verified_dual_patch(
+    promise_spec: CampaignSpec,
+    config_spec: CampaignSpec,
+    verification: EquivalenceVerificationResult | None = None,
+    max_horizon: int = 4,
+) -> DualPatchProposal:
+    """Generate storytelling + 2 remediation patches, verifying BOTH via closed-loop Z3."""
+    ver = verification or verify_equivalence(
+        promise_spec=promise_spec, config_spec=config_spec, max_horizon=max_horizon
+    )
+    diffs = compute_spec_field_diffs(promise_spec, config_spec)
+
+    if ver.is_equivalent:
+        return DualPatchProposal(
+            executive_summary_vi=(
+                "Thể lệ khách đọc và Cấu hình hệ thống tương đương toán học 100% "
+                f"trên mọi chuỗi tối đa {ver.max_tx_horizon_checked} giao dịch (0 phản ví dụ)."
+            ),
+            field_diffs=diffs,
+            patched_config_spec=config_spec.model_copy(deep=True),
+            config_patch_verified_equivalent=True,
+            rewritten_promise_text_vi=promise_spec.source_text
+            or render_unambiguous_vietnamese_tnc(config_spec),
+            patched_promise_spec=promise_spec.model_copy(deep=True),
+            promise_patch_verified_equivalent=True,
+        )
+
+    story_parts: list[str] = []
+    if diffs:
+        changed_fields = ", ".join(f"`{d.field_path}`" for d in diffs[:4])
+        story_parts.append(f"Phát hiện lệch cấu trúc tại {changed_fields}.")
+    if ver.broken_promise_witness is not None:
+        story_parts.append(_describe_witness_sentence(ver.broken_promise_witness))
+    if ver.promo_exploit_witness is not None:
+        story_parts.append(_describe_witness_sentence(ver.promo_exploit_witness))
+
+    # Option 1: Patch Config to match Promise's formal rules
+    patched_config = config_spec.model_copy(
+        deep=True,
+        update={
+            "eligibility": promise_spec.eligibility.model_copy(deep=True),
+            "reward": promise_spec.reward.model_copy(deep=True),
+            "caps_and_lifecycle": promise_spec.caps_and_lifecycle.model_copy(deep=True),
+        },
+    )
+    recheck_config = verify_equivalence(
+        promise_spec=promise_spec, config_spec=patched_config, max_horizon=max_horizon
+    )
+
+    # Option 2: Rewrite Promise T&C and Promise Spec to match intended Config
+    rewritten_vi = render_unambiguous_vietnamese_tnc(config_spec)
+    patched_promise = promise_spec.model_copy(
+        deep=True,
+        update={
+            "source_text": rewritten_vi,
+            "eligibility": config_spec.eligibility.model_copy(deep=True),
+            "reward": config_spec.reward.model_copy(deep=True),
+            "caps_and_lifecycle": config_spec.caps_and_lifecycle.model_copy(deep=True),
+        },
+    )
+    recheck_promise = verify_equivalence(
+        promise_spec=patched_promise, config_spec=config_spec, max_horizon=max_horizon
+    )
+
+    if not recheck_config.is_equivalent or not recheck_promise.is_equivalent:
+        raise RuntimeError("Closed-loop Z3 patch verification failed to achieve 0 counterexamples.")
+
+    return DualPatchProposal(
+        executive_summary_vi=" ".join(story_parts),
+        field_diffs=diffs,
+        patched_config_spec=patched_config,
+        config_patch_verified_equivalent=recheck_config.is_equivalent,
+        rewritten_promise_text_vi=rewritten_vi,
+        patched_promise_spec=patched_promise,
+        promise_patch_verified_equivalent=recheck_promise.is_equivalent,
+    )

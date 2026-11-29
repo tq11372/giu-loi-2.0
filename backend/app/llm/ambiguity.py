@@ -1,0 +1,405 @@
+"""Solver-Backed Vietnamese Financial Ambiguity Detector (`P2.2`).
+
+Core Guarantee (Radar #4 — Zero False Ambiguity Spam):
+Every suspected natural-language ambiguity generates two competing formal `CampaignSpec`
+interpretations (`option_a_spec` vs `option_b_spec`) and queries Z3 via
+`are_specs_distinguishable`. An `AmbiguityQuestion` is surfaced to the human operator
+ONLY IF Z3 proves there exists a valid customer transaction history where the two
+interpretations yield strictly different VND payouts — and that exact Z3 witness is
+embedded directly into the clarifying question!
+"""
+
+from __future__ import annotations
+
+import re
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.engine.synthesizer import are_specs_distinguishable
+from app.schema.promo_ir import (
+    AmountBasis,
+    CampaignSpec,
+    ClawbackPolicy,
+    CounterexampleWitness,
+    CoverageTier,
+    MonetaryCapBehavior,
+    OrderSequenceMode,
+    RoundingMode,
+    TimeReferenceMode,
+    TxStatus,
+)
+
+
+class AmbiguityOption(BaseModel):
+    """One concrete disambiguation choice presented to the campaign owner."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    option_id: str = Field(description="Mã lựa chọn ('A' hoặc 'B').")
+    label_vi: str = Field(description="Mô tả ngắn gọn bằng ngôn ngữ nghiệp vụ.")
+    payout_in_example_vnd: int = Field(ge=0, description="Số tiền khách nhận ở ví dụ đối chứng.")
+    resolved_spec: CampaignSpec = Field(
+        description="Bản đặc tả CampaignSpec nếu người phụ trách chọn phương án này."
+    )
+
+
+class AmbiguityQuestion(BaseModel):
+    """Mathematically verified clarifying question for an ambiguous Vietnamese clause."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ambiguity_id: str
+    pattern_code: str
+    clause_id: str | None = None
+    source_excerpt: str
+    question_vi: str
+    concrete_scenario_vi: str
+    option_a: AmbiguityOption
+    option_b: AmbiguityOption
+
+
+def _format_witness_scenario_vi(witness: CounterexampleWitness) -> str:
+    """Format a Z3 `CounterexampleWitness` into a crisp 1-line Vietnamese scenario."""
+    parts: list[str] = []
+    for tx in witness.transactions:
+        desc = f"Đơn #{tx.tx_index}: {tx.gross_amount:,}đ"
+        if tx.other_discount > 0:
+            desc += f" (trừ mã phụ {tx.other_discount:,}đ còn {tx.net_excl_shipping:,}đ)"
+        if tx.payment_lag_minutes > 0:
+            h1, m1 = divmod(tx.created_minute, 60)
+            h2, m2 = divmod(tx.paid_minute, 60)
+            desc += f" [đặt {h1:02d}:{m1:02d}, thanh toán {h2:02d}:{m2:02d}]"
+        if tx.status == TxStatus.CANCELLED:
+            desc += " [ĐÃ HỦY]"
+        elif tx.status == TxStatus.REFUNDED_PARTIAL:
+            desc += f" [hoàn 1 phần {tx.refund_amount:,}đ]"
+        elif tx.status == TxStatus.REFUNDED_FULL:
+            desc += " [hoàn toàn bộ]"
+        parts.append(desc)
+    return " -> ".join(parts)
+
+
+def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
+    """Scan `base_spec` and its `source_text` across the 8 Vietnamese ambiguity patterns.
+
+    Returns ONLY questions backed by a real Z3 payout divergence witness.
+    """
+    text = base_spec.source_text or ""
+    if not text.strip():
+        return []
+    lower = text.lower()
+
+    candidates: list[tuple[str, str, str, CampaignSpec, str, CampaignSpec, str]] = []
+
+    # Pattern 1: "đơn đầu tiên từ/đạt X" without explicit failure-burn clarification
+    has_first_order_phrase = bool(re.search(r"(?:đơn|giao\s+dịch)\s+(?:hàng\s+)?đầu\s+tiên", lower))
+    explicit_first_disambig = bool(
+        re.search(
+            r"nếu\s+đơn.*?đầu.*?dưới|các\s+đơn\s+trước\s+đó\s+không\s+tính"
+            r"|đơn\s+đầu\s+tiên\s+thỏa\s+mãn",
+            lower,
+        )
+    )
+    if (
+        has_first_order_phrase
+        and not explicit_first_disambig
+        and base_spec.eligibility.min_amount > 0
+    ):
+        spec_strict = base_spec.model_copy(deep=True)
+        spec_strict.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_SUCCESSFUL_TX
+        spec_perm = base_spec.model_copy(deep=True)
+        spec_perm.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_QUALIFYING
+        candidates.append(
+            (
+                "AMB_FIRST_ORDER_SCOPE",
+                "Nếu đơn thành công đầu tiên của khách thấp hơn ngưỡng tối thiểu, khách đặt tiếp đơn thứ hai đủ ngưỡng có còn được nhận ưu đãi không?",
+                "đơn đầu tiên",
+                spec_strict,
+                "Không (Chỉ xét đúng giao dịch thành công #1; dưới ngưỡng là mất quyền)",
+                spec_perm,
+                "Có (Miễn là giao dịch đầu tiên đạt đủ điều kiện ngưỡng tiền)",
+            )
+        )
+
+    # Pattern 2: "đơn đầu tiên" for new user without specifying "thanh toán thành công"
+    if (
+        has_first_order_phrase
+        and "thanh toán thành công" not in lower
+        and "kể cả hủy" not in lower
+        and base_spec.eligibility.require_new_user
+    ):
+        spec_paid_1st = base_spec.model_copy(deep=True)
+        spec_paid_1st.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_SUCCESSFUL_TX
+        spec_att_1st = base_spec.model_copy(deep=True)
+        spec_att_1st.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_ATTEMPTED_TX
+        candidates.append(
+            (
+                "AMB_CANCELLED_FIRST_ORDER",
+                "Nếu khách hàng mới bấm tạo đơn đầu tiên rồi hủy ngay (chưa thanh toán) để sửa địa chỉ, đơn đặt lại tiếp theo có được hưởng quà Bạn Mới không?",
+                "đơn đầu tiên",
+                spec_paid_1st,
+                "Có (Chỉ tính đơn thanh toán thành công, đơn hủy không làm mất lượt)",
+                spec_att_1st,
+                "Không (Tạo đơn đầu rồi hủy cũng tính là đã qua lượt đầu tiên)",
+            )
+        )
+
+    # Pattern 3: Threshold basis (`GROSS` vs `NET_EXCL_SHIPPING`) when silent on discounts
+    explicit_basis = bool(
+        re.search(
+            r"thực\s+trả|sau\s+(?:khi\s+trừ\s+)?giảm\s+giá|trước\s+khi\s+trừ"
+            r"|tổng\s+giá\s+trị\s+sản\s+phẩm|tạm\s+tính",
+            lower,
+        )
+    )
+    if base_spec.eligibility.min_amount > 0 and not explicit_basis:
+        spec_net = base_spec.model_copy(deep=True)
+        spec_net.eligibility.threshold_basis = AmountBasis.NET_EXCL_SHIPPING
+        spec_gross = base_spec.model_copy(deep=True)
+        spec_gross.eligibility.threshold_basis = AmountBasis.GROSS
+        candidates.append(
+            (
+                "AMB_THRESHOLD_BASIS_DISCOUNT",
+                f"Mức ngưỡng {base_spec.eligibility.min_amount:,}đ được tính trên số tiền thực trả (sau khi trừ mã giảm shop) hay tổng giá gốc ban đầu?",
+                f"{base_spec.eligibility.min_amount:,}",
+                spec_net,
+                "Tính trên tiền hàng thực trả (sau khi đã trừ mã giảm giá phụ)",
+                spec_gross,
+                "Tính trên tổng giá trị hàng gốc (trước khi trừ mã giảm phụ)",
+            )
+        )
+
+    # Pattern 4: Flash sale daily window without specifying order creation vs payment time
+    has_daily_window = (
+        base_spec.eligibility.daily_window_start_minute > 0
+        or base_spec.eligibility.daily_window_end_minute < 1439
+    )
+    explicit_time_ref = bool(
+        re.search(r"thời\s+điểm\s+(?:thanh\s+toán|tạo\s+đơn|đặt\s+đơn)", lower)
+    )
+    if has_daily_window and not explicit_time_ref:
+        spec_paid_t = base_spec.model_copy(deep=True)
+        spec_paid_t.eligibility.time_reference_mode = TimeReferenceMode.PAID_TIME
+        spec_created_t = base_spec.model_copy(deep=True)
+        spec_created_t.eligibility.time_reference_mode = TimeReferenceMode.CREATED_TIME
+        candidates.append(
+            (
+                "AMB_TIME_REFERENCE_FLASH_SALE",
+                "Khung giờ ưu đãi được ghi nhận theo thời điểm hoàn tất thanh toán hay thời điểm khách bấm tạo đơn?",
+                "khung giờ",
+                spec_paid_t,
+                "Theo thời điểm thanh toán thành công (PAID_TIME)",
+                spec_created_t,
+                "Theo thời điểm khởi tạo đơn hàng (CREATED_TIME)",
+            )
+        )
+
+    # Pattern 5: End day mentioned without "hết ngày" or "23:59" or "00:00"
+    if (
+        re.search(r"đến\s+ngày\s+(?:thứ\s+)?\d+", lower)
+        and "hết" not in lower
+        and "23:59" not in lower
+        and "00:00" not in lower
+    ):
+        spec_incl = base_spec.model_copy(deep=True)
+        spec_incl.eligibility.end_day_inclusive = True
+        spec_excl = base_spec.model_copy(deep=True)
+        spec_excl.eligibility.end_day_inclusive = False
+        candidates.append(
+            (
+                "AMB_END_DATE_INCLUSIVITY",
+                f"Mốc kết thúc vào ngày thứ {base_spec.eligibility.end_day} được tính đến hết 23:59 ngày đó hay dừng từ 00:00 đầu ngày?",
+                "đến ngày",
+                spec_incl,
+                f"Áp dụng trọn ngày kết thúc (đến 23:59 ngày {base_spec.eligibility.end_day})",
+                spec_excl,
+                f"Kết thúc lúc 00:00 đầu ngày {base_spec.eligibility.end_day}",
+            )
+        )
+
+    # Pattern 6: Silent on partial refund clawback
+    explicit_refund_rule = bool(
+        re.search(
+            r"hoàn\s*hủy|hoàn\s*/\s*trả|hoàn\s+tiền\s+một\s+phần|thu\s+hồi|giá\s+trị\s+còn\s+lại",
+            lower,
+        )
+    )
+    if not explicit_refund_rule and base_spec.eligibility.min_amount > 0:
+        spec_recomp = base_spec.model_copy(deep=True)
+        spec_recomp.caps_and_lifecycle.clawback_policy = ClawbackPolicy.RECOMPUTE_ON_REMAINING
+        spec_full_cb = base_spec.model_copy(deep=True)
+        spec_full_cb.caps_and_lifecycle.clawback_policy = ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND
+        candidates.append(
+            (
+                "AMB_REFUND_CLAWBACK",
+                "Nếu khách hoàn trả một phần đơn hàng nhưng phần hàng giữ lại vẫn đạt ngưỡng tối thiểu, khách có được giữ ưu đãi tương ứng không?",
+                "hoàn",
+                spec_recomp,
+                "Có (Tính lại điều kiện & mức thưởng trên giá trị đơn hàng còn lại)",
+                spec_full_cb,
+                "Không (Thu hồi 100% ưu đãi ngay khi đơn phát sinh bất kỳ hoàn trả nào)",
+            )
+        )
+
+    # Pattern 7: Cumulative user cap without specifying CLIP vs REJECT
+    if (
+        base_spec.caps_and_lifecycle.max_total_reward_per_user is not None
+        and "phần hạn mức còn dư" not in lower
+        and "vượt hạn mức" not in lower
+    ):
+        spec_clip = base_spec.model_copy(deep=True)
+        spec_clip.caps_and_lifecycle.monetary_cap_behavior = MonetaryCapBehavior.CLIP
+        spec_rej = base_spec.model_copy(deep=True)
+        spec_rej.caps_and_lifecycle.monetary_cap_behavior = MonetaryCapBehavior.REJECT_IF_EXCEEDS
+        candidates.append(
+            (
+                "AMB_MONETARY_CAP_BEHAVIOR",
+                "Khi phần thưởng của giao dịch mới vượt quá hạn mức tích lũy còn lại của khách, hệ thống chi phần hạn mức còn dư hay từ chối toàn bộ?",
+                "tối đa",
+                spec_clip,
+                "Chi đúng phần hạn mức còn lại (CLIP)",
+                spec_rej,
+                "Từ chối thưởng giao dịch đó (0đ)",
+            )
+        )
+
+    # Pattern 8: Percentage reward without rounding specification
+    if (
+        base_spec.reward.reward_type.value == "PERCENTAGE"
+        and "làm tròn" not in lower
+        and base_spec.reward.rate_bps > 0
+    ):
+        spec_floor = base_spec.model_copy(deep=True)
+        spec_floor.reward.rounding_mode = RoundingMode.FLOOR
+        spec_half_up = base_spec.model_copy(deep=True)
+        spec_half_up.reward.rounding_mode = RoundingMode.ROUND_HALF_UP
+        candidates.append(
+            (
+                "AMB_PERCENTAGE_ROUNDING",
+                "Khi nhân tỷ lệ phần trăm ra số lẻ thập phân dưới 1 đồng, hệ thống làm tròn xuống hay làm tròn chuẩn từ 0.5 lên?",
+                "%",
+                spec_floor,
+                "Làm tròn xuống đồng chẵn (FLOOR)",
+                spec_half_up,
+                "Làm tròn chuẩn từ 0,5đ lên 1đ (ROUND_HALF_UP)",
+            )
+        )
+
+    questions: list[AmbiguityQuestion] = []
+    ambiguous_clause_ids: set[str] = set()
+
+    for idx, (code, q_vi, kw_hint, sp_a, lbl_a, sp_b, lbl_b) in enumerate(candidates, start=1):
+        # MANDATORY Z3 MATHEMATICAL FILTER: prove Option A != Option B!
+        witness = are_specs_distinguishable(sp_a, sp_b, max_horizon=3)
+        if witness is None:
+            continue
+
+        # Locate best matching clause for yellow highlighting
+        matched_clause_id: str | None = None
+        excerpt = text[:120]
+        for cl in base_spec.clause_coverage:
+            if cl.tier != CoverageTier.UNMODELED and kw_hint.lower() in cl.text.lower():
+                matched_clause_id = cl.clause_id
+                excerpt = cl.text
+                ambiguous_clause_ids.add(cl.clause_id)
+                break
+        if matched_clause_id is None and base_spec.clause_coverage:
+            first_formal = next(
+                (c for c in base_spec.clause_coverage if c.tier != CoverageTier.UNMODELED),
+                None,
+            )
+            if first_formal is not None:
+                matched_clause_id = first_formal.clause_id
+                excerpt = first_formal.text
+                ambiguous_clause_ids.add(first_formal.clause_id)
+
+        payout_a = witness.promise_trace.total_final_reward
+        payout_b = witness.config_trace.total_final_reward
+
+        questions.append(
+            AmbiguityQuestion(
+                ambiguity_id=f"amb_{idx}_{code.lower()}",
+                pattern_code=code,
+                clause_id=matched_clause_id,
+                source_excerpt=excerpt,
+                question_vi=q_vi,
+                concrete_scenario_vi=_format_witness_scenario_vi(witness),
+                option_a=AmbiguityOption(
+                    option_id="A",
+                    label_vi=lbl_a,
+                    payout_in_example_vnd=payout_a,
+                    resolved_spec=sp_a,
+                ),
+                option_b=AmbiguityOption(
+                    option_id="B",
+                    label_vi=lbl_b,
+                    payout_in_example_vnd=payout_b,
+                    resolved_spec=sp_b,
+                ),
+            )
+        )
+
+    # Mark clauses carrying unresolved mathematical ambiguities as AMBIGUOUS (Yellow tier)
+    if ambiguous_clause_ids:
+        for i, cl in enumerate(base_spec.clause_coverage):
+            if cl.clause_id in ambiguous_clause_ids and cl.tier == CoverageTier.FORMALIZED:
+                base_spec.clause_coverage[i] = cl.model_copy(
+                    update={"tier": CoverageTier.AMBIGUOUS}
+                )
+
+    return questions
+
+
+def apply_ambiguity_resolutions(
+    base_spec: CampaignSpec,
+    questions: list[AmbiguityQuestion],
+    resolutions: dict[str, str],
+) -> CampaignSpec:
+    """Apply operator choices (`ambiguity_id -> 'A' | 'B'`) onto `base_spec`.
+
+    Flips resolved clauses from `AMBIGUOUS` (Yellow) to `FORMALIZED` (Green).
+    """
+    updated = base_spec.model_copy(deep=True)
+    resolved_clause_ids: set[str] = set()
+    still_unresolved_clause_ids: set[str] = set()
+
+    for q in questions:
+        choice = resolutions.get(q.ambiguity_id)
+        if choice not in ("A", "B"):
+            if q.clause_id:
+                still_unresolved_clause_ids.add(q.clause_id)
+            continue
+
+        chosen_spec = q.option_a.resolved_spec if choice == "A" else q.option_b.resolved_spec
+        code = q.pattern_code
+        if code in ("AMB_FIRST_ORDER_SCOPE", "AMB_CANCELLED_FIRST_ORDER"):
+            updated.eligibility.order_sequence_mode = chosen_spec.eligibility.order_sequence_mode
+        elif code == "AMB_THRESHOLD_BASIS_DISCOUNT":
+            updated.eligibility.threshold_basis = chosen_spec.eligibility.threshold_basis
+        elif code == "AMB_TIME_REFERENCE_FLASH_SALE":
+            updated.eligibility.time_reference_mode = chosen_spec.eligibility.time_reference_mode
+        elif code == "AMB_END_DATE_INCLUSIVITY":
+            updated.eligibility.end_day_inclusive = chosen_spec.eligibility.end_day_inclusive
+        elif code == "AMB_REFUND_CLAWBACK":
+            updated.caps_and_lifecycle.clawback_policy = (
+                chosen_spec.caps_and_lifecycle.clawback_policy
+            )
+        elif code == "AMB_MONETARY_CAP_BEHAVIOR":
+            updated.caps_and_lifecycle.monetary_cap_behavior = (
+                chosen_spec.caps_and_lifecycle.monetary_cap_behavior
+            )
+        elif code == "AMB_PERCENTAGE_ROUNDING":
+            updated.reward.rounding_mode = chosen_spec.reward.rounding_mode
+
+        if q.clause_id:
+            resolved_clause_ids.add(q.clause_id)
+
+    for i, cl in enumerate(updated.clause_coverage):
+        if (
+            cl.clause_id in resolved_clause_ids
+            and cl.clause_id not in still_unresolved_clause_ids
+            and cl.tier == CoverageTier.AMBIGUOUS
+        ):
+            updated.clause_coverage[i] = cl.model_copy(update={"tier": CoverageTier.FORMALIZED})
+
+    return updated

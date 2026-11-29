@@ -1,0 +1,59 @@
+[project]
+name = "giu-loi-backend"
+version = "0.1.0"
+description = "Neuro-Symbolic Financial & Promotion Policy Verifier (Structured LLM + Z3 SMT Solver)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.115.0",
+    "httpx>=0.28.0",
+    "pg8000>=1.31.0",
+    "pydantic>=2.10.0",
+    "sqlalchemy>=2.0.36",
+    "uvicorn>=0.32.0",
+    "z3-solver>=4.13.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "hypothesis>=6.120.0",
+    "mypy>=1.13.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --strict-markers"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+packages = ["app", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["z3", "z3.*", "pg8000", "pg8000.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+# Vietnamese natural-language prompts, explanations, codegen templates & scenario prose
+"app/llm/*.py" = ["E501"]
+"app/api/main.py" = ["E501"]
+"app/api/regression_export.py" = ["E501"]
+"app/engine/blast_radius.py" = ["E501"]
+"app/engine/cart_optimizer.py" = ["E501"]
+"app/engine/stacking_verifier.py" = ["E501"]
+"app/db/seed_scenarios.py" = ["E501"]
+"tests/*.py" = ["E501"]

@@ -1,0 +1,26 @@
+{
+  "dataset_size": 200,
+  "equivalence_and_bug_cases": 170,
+  "ambiguous_cases": 30,
+  "traditional_qa_3carts": {
+    "precision_pct": 100.0,
+    "recall_pct": 3.64,
+    "f1_pct": 7.02,
+    "false_positive_rate_pct": 0.0
+  },
+  "surface_lexical_baseline": {
+    "precision_pct": 50.0,
+    "recall_pct": 18.18,
+    "f1_pct": 26.67,
+    "false_positive_rate_pct": 33.33
+  },
+  "giu_loi_2_neuro_symbolic": {
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": 0.0,
+    "oracle_verified_witness_rate_pct": 100.0,
+    "ambiguity_recall_pct": 100.0,
+    "avg_end_to_end_latency_ms": 64.58
+  }
+}

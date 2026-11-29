@@ -1,0 +1,3972 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Giữ Lời 2.0 — Neuro-Symbolic Promotion & Policy Verifier API",
+    "description": "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm Người tiêu dùng.",
+    "version": "2.0.0"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Healthcheck",
+        "operationId": "healthcheck_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCheckResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/schema/ui-metadata": {
+      "get": {
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Get Ui Schema Metadata",
+        "description": "Return Single-Source-of-Truth `CampaignSpec` JSON Schema with `vi_label` metadata.",
+        "operationId": "get_ui_schema_metadata_api_v1_schema_ui_metadata_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ui Schema Metadata Api V1 Schema Ui Metadata Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenarios": {
+      "get": {
+        "tags": [
+          "Scenarios"
+        ],
+        "summary": "List Seed Scenarios",
+        "operationId": "list_seed_scenarios_api_v1_scenarios_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GoldenSeedScenario"
+                  },
+                  "type": "array",
+                  "title": "Response List Seed Scenarios Api V1 Scenarios Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/parse-and-check-ambiguity": {
+      "post": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Parse And Check Ambiguity",
+        "operationId": "parse_and_check_ambiguity_api_v1_parse_and_check_ambiguity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseAndAmbiguityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseAndAmbiguityResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resolve-ambiguity": {
+      "post": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Resolve Ambiguity Endpoint",
+        "operationId": "resolve_ambiguity_endpoint_api_v1_resolve_ambiguity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveAmbiguityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveAmbiguityResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/verify-equivalence": {
+      "post": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Verify Equivalence Endpoint",
+        "operationId": "verify_equivalence_endpoint_api_v1_verify_equivalence_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEquivalenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyEquivalenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/verify": {
+      "post": {
+        "tags": [
+          "B2B Integration"
+        ],
+        "summary": "Verify Short Alias",
+        "operationId": "verify_short_alias_api_v1_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEquivalenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyEquivalenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Get Verification Run",
+        "operationId": "get_verification_run_api_v1_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyEquivalenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{campaign_id}/regression-tests": {
+      "post": {
+        "tags": [
+          "Regression & CI/CD"
+        ],
+        "summary": "Add Regression Test",
+        "operationId": "add_regression_test_api_v1_campaigns__campaign_id__regression_tests_post",
+        "parameters": [
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Campaign Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRegressionCaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegressionCaseDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Regression & CI/CD"
+        ],
+        "summary": "Get Regression Suite",
+        "operationId": "get_regression_suite_api_v1_campaigns__campaign_id__regression_tests_get",
+        "parameters": [
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Campaign Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegressionSuiteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{campaign_id}/regression-tests/{test_id}": {
+      "delete": {
+        "tags": [
+          "Regression & CI/CD"
+        ],
+        "summary": "Delete Regression Test",
+        "operationId": "delete_regression_test_api_v1_campaigns__campaign_id__regression_tests__test_id__delete",
+        "parameters": [
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Campaign Id"
+            }
+          },
+          {
+            "name": "test_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Test Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Delete Regression Test Api V1 Campaigns  Campaign Id  Regression Tests  Test Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{campaign_id}/ci-gate": {
+      "post": {
+        "tags": [
+          "B2B Integration",
+          "Regression & CI/CD"
+        ],
+        "summary": "Run Campaign Ci Gate",
+        "operationId": "run_campaign_ci_gate_api_v1_campaigns__campaign_id__ci_gate_post",
+        "parameters": [
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Campaign Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiGateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiGateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopper/check": {
+      "post": {
+        "tags": [
+          "Shopper Cashback Assistant"
+        ],
+        "summary": "Shopper Check Endpoint",
+        "operationId": "shopper_check_endpoint_api_v1_shopper_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopperCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopperApiResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopper/optimize": {
+      "post": {
+        "tags": [
+          "Shopper Cashback Assistant"
+        ],
+        "summary": "Shopper Optimize Alias",
+        "operationId": "shopper_optimize_alias_api_v1_shopper_optimize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopperCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopperApiResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shopper/split-optimize": {
+      "post": {
+        "tags": [
+          "Shopper Cashback Assistant"
+        ],
+        "summary": "Shopper Split Optimize Endpoint",
+        "operationId": "shopper_split_optimize_endpoint_api_v1_shopper_split_optimize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MultiVoucherSplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultiVoucherSplitResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adapters/legacy-samples": {
+      "get": {
+        "tags": [
+          "B2B Integration"
+        ],
+        "summary": "List Legacy Samples Endpoint",
+        "operationId": "list_legacy_samples_endpoint_api_v1_adapters_legacy_samples_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LegacyConfigSample"
+                  },
+                  "type": "array",
+                  "title": "Response List Legacy Samples Endpoint Api V1 Adapters Legacy Samples Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adapters/import-config": {
+      "post": {
+        "tags": [
+          "B2B Integration"
+        ],
+        "summary": "Import Legacy Config Endpoint",
+        "operationId": "import_legacy_config_endpoint_api_v1_adapters_import_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportLegacyConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyConfigImportResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stacking/preset": {
+      "get": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Get Stacking Preset Endpoint",
+        "operationId": "get_stacking_preset_endpoint_api_v1_stacking_preset_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StackableCampaignEntry"
+                  },
+                  "type": "array",
+                  "title": "Response Get Stacking Preset Endpoint Api V1 Stacking Preset Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stacking/verify": {
+      "post": {
+        "tags": [
+          "Fintech Ops Studio"
+        ],
+        "summary": "Verify Stacking Endpoint",
+        "operationId": "verify_stacking_endpoint_api_v1_stacking_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackingVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultiCampaignStackingResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vision/extract-banner": {
+      "post": {
+        "tags": [
+          "Multimodal Banner Vision"
+        ],
+        "summary": "Extract Banner Endpoint",
+        "operationId": "extract_banner_endpoint_api_v1_vision_extract_banner_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BannerExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannerExtractResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/verify-banner-3way": {
+      "post": {
+        "tags": [
+          "Multimodal Banner Vision"
+        ],
+        "summary": "Verify Banner 3Way Endpoint",
+        "operationId": "verify_banner_3way_endpoint_api_v1_verify_banner_3way_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreeWayBannerVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreeWayBannerVerifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AmbiguityOption": {
+        "properties": {
+          "option_id": {
+            "type": "string",
+            "title": "Option Id",
+            "description": "Mã lựa chọn ('A' hoặc 'B')."
+          },
+          "label_vi": {
+            "type": "string",
+            "title": "Label Vi",
+            "description": "Mô tả ngắn gọn bằng ngôn ngữ nghiệp vụ."
+          },
+          "payout_in_example_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Payout In Example Vnd",
+            "description": "Số tiền khách nhận ở ví dụ đối chứng."
+          },
+          "resolved_spec": {
+            "$ref": "#/components/schemas/CampaignSpec",
+            "description": "Bản đặc tả CampaignSpec nếu người phụ trách chọn phương án này."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "option_id",
+          "label_vi",
+          "payout_in_example_vnd",
+          "resolved_spec"
+        ],
+        "title": "AmbiguityOption",
+        "description": "One concrete disambiguation choice presented to the campaign owner."
+      },
+      "AmbiguityQuestion": {
+        "properties": {
+          "ambiguity_id": {
+            "type": "string",
+            "title": "Ambiguity Id"
+          },
+          "pattern_code": {
+            "type": "string",
+            "title": "Pattern Code"
+          },
+          "clause_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Id"
+          },
+          "source_excerpt": {
+            "type": "string",
+            "title": "Source Excerpt"
+          },
+          "question_vi": {
+            "type": "string",
+            "title": "Question Vi"
+          },
+          "concrete_scenario_vi": {
+            "type": "string",
+            "title": "Concrete Scenario Vi"
+          },
+          "option_a": {
+            "$ref": "#/components/schemas/AmbiguityOption"
+          },
+          "option_b": {
+            "$ref": "#/components/schemas/AmbiguityOption"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ambiguity_id",
+          "pattern_code",
+          "source_excerpt",
+          "question_vi",
+          "concrete_scenario_vi",
+          "option_a",
+          "option_b"
+        ],
+        "title": "AmbiguityQuestion",
+        "description": "Mathematically verified clarifying question for an ambiguous Vietnamese clause."
+      },
+      "AmountBasis": {
+        "type": "string",
+        "enum": [
+          "GROSS",
+          "NET_EXCL_SHIPPING",
+          "NET_INCL_SHIPPING"
+        ],
+        "title": "AmountBasis",
+        "description": "Monetary base used for threshold comparison or percentage reward calculation."
+      },
+      "BannerExtractRequest": {
+        "properties": {
+          "image_base64": {
+            "type": "string",
+            "minLength": 16,
+            "title": "Image Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Mime Type",
+            "default": "image/png"
+          },
+          "fallback_ocr_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Ocr Text Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_base64"
+        ],
+        "title": "BannerExtractRequest"
+      },
+      "BannerExtractResponse": {
+        "properties": {
+          "extraction_engine": {
+            "type": "string",
+            "title": "Extraction Engine"
+          },
+          "extracted": {
+            "$ref": "#/components/schemas/BannerVisionExtractedPayload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "extraction_engine",
+          "extracted"
+        ],
+        "title": "BannerExtractResponse"
+      },
+      "BannerVisionExtractedPayload": {
+        "properties": {
+          "headline_text_vi": {
+            "type": "string",
+            "title": "Headline Text Vi",
+            "description": "Dòng tiêu đề ưu đãi lớn nhất trên ảnh Banner."
+          },
+          "fine_print_text_vi": {
+            "type": "string",
+            "title": "Fine Print Text Vi",
+            "description": "Các dòng chữ nhỏ / điều kiện dấu sao (*) dưới chân ảnh Banner (nếu có).",
+            "default": ""
+          },
+          "synthesized_promise_vi": {
+            "type": "string",
+            "title": "Synthesized Promise Vi",
+            "description": "Câu thể lệ tiếng Việt tổng hợp đầy đủ từ toàn bộ chữ xuất hiện trên Banner."
+          },
+          "visual_bait_warnings_vi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Visual Bait Warnings Vi",
+            "description": "Cảnh báo trực quan nếu chữ to gây hiểu lầm hoặc thiếu trần/điều kiện quan trọng."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "headline_text_vi",
+          "synthesized_promise_vi"
+        ],
+        "title": "BannerVisionExtractedPayload",
+        "description": "Structured OCR & semantic extraction returned by Gemini Vision from a promo banner."
+      },
+      "BlastRadiusAssumptions": {
+        "properties": {
+          "campaign_budget_vnd": {
+            "type": "integer",
+            "maximum": 50000000000.0,
+            "minimum": 1000000.0,
+            "title": "Campaign Budget Vnd",
+            "default": 200000000
+          },
+          "expected_orders_per_hour": {
+            "type": "integer",
+            "maximum": 500000.0,
+            "minimum": 10.0,
+            "title": "Expected Orders Per Hour",
+            "default": 3000
+          },
+          "adversarial_bot_accounts": {
+            "type": "integer",
+            "maximum": 50000.0,
+            "minimum": 0.0,
+            "title": "Adversarial Bot Accounts",
+            "default": 150
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BlastRadiusAssumptions",
+        "description": "Configurable campaign traffic & adversarial threat parameters."
+      },
+      "BlastRadiusReport": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "SEV-0_VERIFIED_SAFE",
+              "SEV-1_CRITICAL_BLOCK",
+              "SEV-2_HIGH_RISK"
+            ],
+            "title": "Severity"
+          },
+          "release_recommendation": {
+            "type": "string",
+            "enum": [
+              "ALLOW_RELEASE",
+              "BLOCK_IMMEDIATELY",
+              "HOLD_FOR_PATCH"
+            ],
+            "title": "Release Recommendation"
+          },
+          "assumptions": {
+            "$ref": "#/components/schemas/BlastRadiusAssumptions"
+          },
+          "per_witness_overpay_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Per Witness Overpay Vnd"
+          },
+          "per_witness_underpay_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Per Witness Underpay Vnd"
+          },
+          "estimated_hourly_budget_leak_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Estimated Hourly Budget Leak Vnd"
+          },
+          "minutes_to_drain_budget": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes To Drain Budget"
+          },
+          "affected_users_per_hour": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Affected Users Per Hour"
+          },
+          "estimated_cskh_tickets_per_day": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Estimated Cskh Tickets Per Day"
+          },
+          "estimated_cskh_ops_cost_per_day_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Estimated Cskh Ops Cost Per Day Vnd"
+          },
+          "executive_headline_vi": {
+            "type": "string",
+            "title": "Executive Headline Vi"
+          },
+          "breakdown_notes_vi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Breakdown Notes Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "severity",
+          "release_recommendation",
+          "assumptions",
+          "per_witness_overpay_vnd",
+          "per_witness_underpay_vnd",
+          "estimated_hourly_budget_leak_vnd",
+          "affected_users_per_hour",
+          "estimated_cskh_tickets_per_day",
+          "estimated_cskh_ops_cost_per_day_vnd",
+          "executive_headline_vi",
+          "breakdown_notes_vi"
+        ],
+        "title": "BlastRadiusReport",
+        "description": "Deterministic financial & operational impact projection for a verification run."
+      },
+      "CampaignPayoutBreakdown": {
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "title": "Campaign Id"
+          },
+          "campaign_name": {
+            "type": "string",
+            "title": "Campaign Name"
+          },
+          "owner_team_vi": {
+            "type": "string",
+            "title": "Owner Team Vi"
+          },
+          "final_reward_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Final Reward Vnd"
+          },
+          "trace": {
+            "$ref": "#/components/schemas/PayoutTrace"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "campaign_id",
+          "campaign_name",
+          "owner_team_vi",
+          "final_reward_vnd",
+          "trace"
+        ],
+        "title": "CampaignPayoutBreakdown",
+        "description": "Oracle-verified payout contribution of one active campaign in a stacking exploit."
+      },
+      "CampaignSpec": {
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Campaign Id",
+            "description": "Mã định danh chiến dịch.",
+            "default": "camp-default"
+          },
+          "campaign_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Campaign Name",
+            "description": "Tên chương trình khuyến mãi.",
+            "default": "Chiến dịch hoàn tiền"
+          },
+          "source_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Text",
+            "description": "Nguyên văn thể lệ tiếng Việt (nếu biên dịch từ ngôn ngữ tự nhiên)."
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/EligibilityRule"
+          },
+          "reward": {
+            "$ref": "#/components/schemas/RewardFormula"
+          },
+          "caps_and_lifecycle": {
+            "$ref": "#/components/schemas/CapAndLifecyclePolicy"
+          },
+          "clause_coverage": {
+            "items": {
+              "$ref": "#/components/schemas/ClauseCoverageItem"
+            },
+            "type": "array",
+            "title": "Clause Coverage",
+            "description": "Bản đồ phủ ngữ nghĩa 3 màu (khi biên dịch từ văn bản)."
+          },
+          "unmodeled_clauses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unmodeled Clauses",
+            "description": "Các điều khoản mở nằm ngoài phạm vi cấu hình toán học."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CampaignSpec",
+        "description": "Complete formal specification (`PromoIR`) of a promotion or cashback policy."
+      },
+      "CapAndLifecyclePolicy": {
+        "properties": {
+          "max_uses_per_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 20.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses Per Day",
+            "description": "Số lần hưởng ưu đãi tối đa mỗi ngày trên 1 khách hàng.",
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Giới hạn lượt / ngày"
+          },
+          "max_uses_campaign": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses Campaign",
+            "description": "Tổng số lần hưởng ưu đãi tối đa toàn chiến dịch trên 1 khách hàng.",
+            "default": 1,
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Giới hạn lượt / chiến dịch"
+          },
+          "max_total_reward_per_user": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Total Reward Per User",
+            "description": "Tổng tiền thưởng tích lũy tối đa cho mỗi khách hàng trong toàn chiến dịch (VNĐ).",
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Trần tổng tiền / khách (VNĐ)"
+          },
+          "monetary_cap_behavior": {
+            "$ref": "#/components/schemas/MonetaryCapBehavior",
+            "description": "Xử lý khi phần thưởng đơn mới vượt quá trần tổng tiền còn lại của khách.",
+            "default": "CLIP",
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Cách xử lý chạm trần tổng"
+          },
+          "clawback_policy": {
+            "$ref": "#/components/schemas/ClawbackPolicy",
+            "description": "Chính sách thu hồi / tính lại tiền thưởng khi khách hoàn tiền 1 phần hoặc toàn bộ.",
+            "default": "RECOMPUTE_ON_REMAINING",
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Chính sách thu hồi khi hoàn đơn"
+          },
+          "quota_consumption_mode": {
+            "$ref": "#/components/schemas/QuotaConsumptionMode",
+            "description": "Có hoàn lại lượt dùng và hạn mức nếu khoản thưởng đơn trước bị thu hồi hết hay không.",
+            "default": "CONSUME_ON_PAID_NO_RESTORE",
+            "vi_group": "Giới hạn & Hoàn hủy",
+            "vi_label": "Hoàn lượt khi thu hồi thưởng"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CapAndLifecyclePolicy",
+        "description": "Dimension 7: Cumulative usage caps, monetary caps, and refund clawback rules."
+      },
+      "CartAdjustmentAdvice": {
+        "properties": {
+          "recommended_tx": {
+            "$ref": "#/components/schemas/TxEvent"
+          },
+          "new_reward_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "New Reward Vnd"
+          },
+          "added_merchandise_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Added Merchandise Vnd"
+          },
+          "dropped_other_discount_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Dropped Other Discount Vnd"
+          },
+          "switched_payment_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "adjusted_checkout_minute": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjusted Checkout Minute"
+          },
+          "net_out_of_pocket_change_vnd": {
+            "type": "integer",
+            "title": "Net Out Of Pocket Change Vnd",
+            "description": "Số tiền thực chi thay đổi (âm = khách tốn ít tiền túi hơn mà vẫn mua đủ hàng!)."
+          },
+          "net_benefit_gain_vnd": {
+            "type": "integer",
+            "title": "Net Benefit Gain Vnd",
+            "description": "Tổng lợi ích ròng tăng thêm = (Thưởng mới - Thưởng cũ) - Giảm giá phụ bị bỏ."
+          },
+          "action_summary_vi": {
+            "type": "string",
+            "title": "Action Summary Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recommended_tx",
+          "new_reward_vnd",
+          "added_merchandise_vnd",
+          "dropped_other_discount_vnd",
+          "net_out_of_pocket_change_vnd",
+          "net_benefit_gain_vnd",
+          "action_summary_vi"
+        ],
+        "title": "CartAdjustmentAdvice",
+        "description": "Concrete actionable recommendation synthesized by `z3.Optimize` for a shopper."
+      },
+      "CiGateRequest": {
+        "properties": {
+          "promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "candidate_config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "max_horizon": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Horizon",
+            "default": 4
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "promise_spec",
+          "candidate_config_spec"
+        ],
+        "title": "CiGateRequest"
+      },
+      "CiGateResponse": {
+        "properties": {
+          "gate_decision": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "BLOCK_RELEASE"
+            ],
+            "title": "Gate Decision"
+          },
+          "is_formally_equivalent": {
+            "type": "boolean",
+            "title": "Is Formally Equivalent"
+          },
+          "regression_passed_count": {
+            "type": "integer",
+            "title": "Regression Passed Count"
+          },
+          "regression_failed_count": {
+            "type": "integer",
+            "title": "Regression Failed Count"
+          },
+          "regression_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/RegressionCaseRunOutcome"
+            },
+            "type": "array",
+            "title": "Regression Outcomes"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/EquivalenceVerificationResult"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gate_decision",
+          "is_formally_equivalent",
+          "regression_passed_count",
+          "regression_failed_count",
+          "regression_outcomes",
+          "verification"
+        ],
+        "title": "CiGateResponse"
+      },
+      "ClauseCoverageItem": {
+        "properties": {
+          "clause_id": {
+            "type": "string",
+            "title": "Clause Id",
+            "description": "Định danh duy nhất của mệnh đề (c1, c2...)."
+          },
+          "char_start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Char Start",
+            "description": "Vị trí ký tự bắt đầu (NFC)."
+          },
+          "char_end": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Char End",
+            "description": "Vị trí ký tự kết thúc (NFC)."
+          },
+          "utf16_start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Utf16 Start",
+            "description": "Vị trí UTF-16 bắt đầu cho JavaScript String.slice() (an toàn với emoji).",
+            "default": 0
+          },
+          "utf16_end": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Utf16 End",
+            "description": "Vị trí UTF-16 kết thúc cho JavaScript String.slice() (an toàn với emoji).",
+            "default": 0
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Nguyên văn mệnh đề tiếng Việt."
+          },
+          "tier": {
+            "$ref": "#/components/schemas/CoverageTier",
+            "description": " Phân tầng màu: FORMALIZED / AMBIGUOUS / UNMODELED."
+          },
+          "mapped_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mapped Paths",
+            "description": "Danh sách đường dẫn thuộc tính trong CampaignSpec tương ứng."
+          },
+          "formal_summary": {
+            "type": "string",
+            "title": "Formal Summary",
+            "description": "Biểu thức tóm tắt toán học hiển thị khi di chuột vào mệnh đề xanh.",
+            "default": ""
+          },
+          "warning_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning Note",
+            "description": "Cảnh báo tích hợp ngoài cho mệnh đề màu cam (UNMODELED) hoặc câu hỏi mơ hồ."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "clause_id",
+          "char_start",
+          "char_end",
+          "text",
+          "tier"
+        ],
+        "title": "ClauseCoverageItem",
+        "description": "Metadata mapping a natural-language T&C clause to the 3-Color Coverage Map."
+      },
+      "ClawbackPolicy": {
+        "type": "string",
+        "enum": [
+          "NONE_KEEP_ALL",
+          "CLAWBACK_FULL_REFUND_ONLY",
+          "FULL_CLAWBACK_ANY_REFUND",
+          "RECOMPUTE_ON_REMAINING"
+        ],
+        "title": "ClawbackPolicy",
+        "description": "Post-settlement reward adjustment when an order is fully or partially refunded.\n\n- NONE_KEEP_ALL: No clawback even on full/partial refund (severe promo exploit).\n- CLAWBACK_FULL_REFUND_ONLY: Full refund revokes reward to 0, but partial refund\n  keeps 100% of initial reward (classic partial-return voucher exploit).\n- FULL_CLAWBACK_ANY_REFUND: Any full or partial refund revokes 100% of reward to 0.\n- RECOMPUTE_ON_REMAINING: Full refund -> 0; partial refund recomputes threshold and\n  reward formula on remaining order value (`basis - refund_amount`)."
+      },
+      "ComparisonOp": {
+        "type": "string",
+        "enum": [
+          "GTE",
+          "GT"
+        ],
+        "title": "ComparisonOp",
+        "description": "Threshold comparison operator (`>=` vs `>`)."
+      },
+      "CounterexampleWitness": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "BROKEN_PROMISE",
+              "PROMO_EXPLOIT"
+            ],
+            "title": "Direction",
+            "description": "BROKEN_PROMISE khi Thể lệ > Cấu hình; PROMO_EXPLOIT khi Cấu hình > Thể lệ."
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxEvent"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "promise_trace": {
+            "$ref": "#/components/schemas/PayoutTrace"
+          },
+          "config_trace": {
+            "$ref": "#/components/schemas/PayoutTrace"
+          },
+          "delta_vnd": {
+            "type": "integer",
+            "title": "Delta Vnd",
+            "description": "Chênh lệch tổng tiền thực nhận = promise_final - config_final (VNĐ)."
+          },
+          "verified_by_python_oracle": {
+            "type": "boolean",
+            "title": "Verified By Python Oracle",
+            "description": "Cờ xác nhận đã chạy kiểm chứng chéo độc lập trên ReferenceInterpreter."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "direction",
+          "customer",
+          "transactions",
+          "promise_trace",
+          "config_trace",
+          "delta_vnd",
+          "verified_by_python_oracle"
+        ],
+        "title": "CounterexampleWitness",
+        "description": "Minimal, human-readable counterexample proving `PromiseSpec != ConfigSpec`."
+      },
+      "CoverageTier": {
+        "type": "string",
+        "enum": [
+          "FORMALIZED",
+          "AMBIGUOUS",
+          "UNMODELED"
+        ],
+        "title": "CoverageTier",
+        "description": "3-color semantic coverage classification for natural-language T&C clauses."
+      },
+      "CreateRegressionCaseRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Title"
+          },
+          "source_direction": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Source Direction",
+            "default": "BROKEN_PROMISE"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxEvent"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Transactions"
+          },
+          "expected_final_reward_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Final Reward Vnd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "customer",
+          "transactions",
+          "expected_final_reward_vnd"
+        ],
+        "title": "CreateRegressionCaseRequest"
+      },
+      "CustomerProfile": {
+        "properties": {
+          "is_new_user": {
+            "type": "boolean",
+            "title": "Is New User",
+            "description": "Khách hàng mới lần đầu sử dụng dịch vụ / chiến dịch.",
+            "default": true,
+            "vi_group": "Hồ sơ khách hàng",
+            "vi_label": "Khách hàng mới"
+          },
+          "kyc_verified": {
+            "type": "boolean",
+            "title": "Kyc Verified",
+            "description": "Tài khoản đã định danh eKYC / sinh trắc học.",
+            "default": true,
+            "vi_group": "Hồ sơ khách hàng",
+            "vi_label": "Đã xác thực eKYC"
+          },
+          "linked_bank_status": {
+            "$ref": "#/components/schemas/LinkedBankStatus",
+            "description": "Trạng thái liên kết tài khoản ngân hàng.",
+            "default": "LINKED_EXISTING",
+            "vi_group": "Hồ sơ khách hàng",
+            "vi_label": "Trạng thái liên kết NH"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/UserSegment",
+            "description": "Phân khúc khách hàng.",
+            "default": "STANDARD",
+            "vi_group": "Hồ sơ khách hàng",
+            "vi_label": "Phân khúc khách hàng"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CustomerProfile",
+        "description": "Dimension 1: Customer account attributes evaluated at campaign runtime."
+      },
+      "DiscrepancyRiskType": {
+        "type": "string",
+        "enum": [
+          "EQUIVALENT",
+          "BROKEN_PROMISE",
+          "PROMO_EXPLOIT",
+          "BIDIRECTIONAL_MISMATCH"
+        ],
+        "title": "DiscrepancyRiskType",
+        "description": "Business & security classification when Promise != System Configuration."
+      },
+      "DualPatchProposal": {
+        "properties": {
+          "executive_summary_vi": {
+            "type": "string",
+            "title": "Executive Summary Vi",
+            "description": "Giải thích súc tích tối đa 3 câu về nguyên nhân gốc và hậu quả tiền bạc."
+          },
+          "field_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/FieldPatchDiff"
+            },
+            "type": "array",
+            "title": "Field Diffs"
+          },
+          "patched_config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "config_patch_verified_equivalent": {
+            "type": "boolean",
+            "title": "Config Patch Verified Equivalent"
+          },
+          "rewritten_promise_text_vi": {
+            "type": "string",
+            "title": "Rewritten Promise Text Vi"
+          },
+          "patched_promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "promise_patch_verified_equivalent": {
+            "type": "boolean",
+            "title": "Promise Patch Verified Equivalent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "executive_summary_vi",
+          "field_diffs",
+          "patched_config_spec",
+          "config_patch_verified_equivalent",
+          "rewritten_promise_text_vi",
+          "patched_promise_spec",
+          "promise_patch_verified_equivalent"
+        ],
+        "title": "DualPatchProposal",
+        "description": "Storytelling + 2 Closed-Loop Z3-Verified Remediation Options."
+      },
+      "EligibilityRule": {
+        "properties": {
+          "require_new_user": {
+            "type": "boolean",
+            "title": "Require New User",
+            "description": "Chỉ áp dụng cho khách hàng mới.",
+            "default": false,
+            "vi_group": "Điều kiện khách hàng",
+            "vi_label": "Yêu cầu khách hàng mới"
+          },
+          "require_kyc": {
+            "type": "boolean",
+            "title": "Require Kyc",
+            "description": "Yêu cầu tài khoản đã xác thực eKYC.",
+            "default": false,
+            "vi_group": "Điều kiện khách hàng",
+            "vi_label": "Bắt buộc đã eKYC"
+          },
+          "allowed_linked_bank_statuses": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedBankStatus"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Allowed Linked Bank Statuses",
+            "description": "Các trạng thái liên kết ngân hàng được chấp nhận.",
+            "vi_group": "Điều kiện khách hàng",
+            "vi_label": "Trạng thái liên kết NH hợp lệ"
+          },
+          "allowed_segments": {
+            "items": {
+              "$ref": "#/components/schemas/UserSegment"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Allowed Segments",
+            "description": "Phân khúc khách hàng được tham gia (ALL = không giới hạn phân khúc).",
+            "vi_group": "Điều kiện khách hàng",
+            "vi_label": "Phân khúc hợp lệ"
+          },
+          "order_sequence_mode": {
+            "$ref": "#/components/schemas/OrderSequenceMode",
+            "description": "Quy tắc xét thứ tự đơn hàng trong lịch sử khách hàng.",
+            "default": "ALL_QUALIFYING",
+            "vi_group": "Thứ tự & Ngưỡng",
+            "vi_label": "Quy tắc thứ tự đơn hàng"
+          },
+          "exact_nth_order": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Exact Nth Order",
+            "description": "Số thứ tự đơn cụ thể khi dùng EXACT_NTH_SUCCESSFUL_TX.",
+            "default": 1,
+            "vi_group": "Thứ tự & Ngưỡng",
+            "vi_label": "Đơn thành công thứ N"
+          },
+          "min_amount": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Min Amount",
+            "description": "Giá trị giao dịch tối thiểu để hưởng ưu đãi (VNĐ).",
+            "default": 0,
+            "vi_group": "Thứ tự & Ngưỡng",
+            "vi_label": "Ngưỡng tiền tối thiểu (VNĐ)"
+          },
+          "threshold_op": {
+            "$ref": "#/components/schemas/ComparisonOp",
+            "description": "Toán tử so sánh ngưỡng tiền (`GTE`: từ X trở lên, `GT`: trên X).",
+            "default": "GTE",
+            "vi_group": "Thứ tự & Ngưỡng",
+            "vi_label": "Kiểu so sánh ngưỡng (>= hay >)"
+          },
+          "threshold_basis": {
+            "$ref": "#/components/schemas/AmountBasis",
+            "description": "Cơ sở tiền dùng để xét ngưỡng tối thiểu.",
+            "default": "NET_EXCL_SHIPPING",
+            "vi_group": "Thứ tự & Ngưỡng",
+            "vi_label": "Tính ngưỡng dựa trên"
+          },
+          "allowed_categories": {
+            "items": {
+              "$ref": "#/components/schemas/TxCategory"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Allowed Categories",
+            "description": "Danh sách danh mục dịch vụ được phép hưởng ưu đãi.",
+            "vi_group": "Phạm vi giao dịch",
+            "vi_label": "Danh mục được áp dụng"
+          },
+          "allowed_payment_sources": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentSource"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Allowed Payment Sources",
+            "description": "Danh sách nguồn tiền thanh toán được áp dụng.",
+            "vi_group": "Phạm vi giao dịch",
+            "vi_label": "Nguồn tiền hợp lệ"
+          },
+          "require_partner_whitelist": {
+            "type": "boolean",
+            "title": "Require Partner Whitelist",
+            "description": "Chỉ áp dụng tại cửa hàng / đối tác nằm trong danh sách chỉ định.",
+            "default": false,
+            "vi_group": "Phạm vi giao dịch",
+            "vi_label": "Chỉ đối tác chỉ định"
+          },
+          "allow_stacking_other_promos": {
+            "type": "boolean",
+            "title": "Allow Stacking Other Promos",
+            "description": "Cho phép áp dụng đồng thời với chương trình khuyến mãi khác.",
+            "default": true,
+            "vi_group": "Phạm vi giao dịch",
+            "vi_label": "Cho phép gộp ưu đãi khác"
+          },
+          "time_reference_mode": {
+            "$ref": "#/components/schemas/TimeReferenceMode",
+            "description": "Mốc thời gian dùng để xét hạn chiến dịch và khung giờ.",
+            "default": "PAID_TIME",
+            "vi_group": "Khung thời gian",
+            "vi_label": "Mốc thời gian ghi nhận"
+          },
+          "start_day": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Start Day",
+            "description": "Ngày bắt đầu hiệu lực chiến dịch.",
+            "default": 0,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Từ ngày (0..30)"
+          },
+          "end_day": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "End Day",
+            "description": "Ngày kết thúc chiến dịch.",
+            "default": 30,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Đến ngày (0..30)"
+          },
+          "end_day_inclusive": {
+            "type": "boolean",
+            "title": "End Day Inclusive",
+            "description": "Nếu True: tính đến hết 23:59 của end_day; nếu False: kết thúc lúc 00:00 đầu ngày end_day.",
+            "default": true,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Bao gồm trọn ngày kết thúc"
+          },
+          "daily_window_start_minute": {
+            "type": "integer",
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "Daily Window Start Minute",
+            "description": "Phút bắt đầu khung giờ ưu đãi mỗi ngày (ví dụ 720 = 12:00).",
+            "default": 0,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Giờ bắt đầu trong ngày (phút)"
+          },
+          "daily_window_end_minute": {
+            "type": "integer",
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "Daily Window End Minute",
+            "description": "Phút kết thúc khung giờ ưu đãi mỗi ngày (ví dụ 780 = 13:00).",
+            "default": 1439,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Giờ kết thúc trong ngày (phút)"
+          },
+          "end_minute_inclusive": {
+            "type": "boolean",
+            "title": "End Minute Inclusive",
+            "description": "Phút kết thúc khung giờ có được tính hợp lệ hay không.",
+            "default": true,
+            "vi_group": "Khung thời gian",
+            "vi_label": "Tính cả phút kết thúc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EligibilityRule",
+        "description": "Customer, transaction, sequence, and time-window eligibility conditions."
+      },
+      "EquivalenceVerificationResult": {
+        "properties": {
+          "is_equivalent": {
+            "type": "boolean",
+            "title": "Is Equivalent"
+          },
+          "risk_type": {
+            "$ref": "#/components/schemas/DiscrepancyRiskType"
+          },
+          "max_tx_horizon_checked": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Tx Horizon Checked"
+          },
+          "solve_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Time Ms"
+          },
+          "broken_promise_witness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CounterexampleWitness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promo_exploit_witness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CounterexampleWitness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "is_equivalent",
+          "risk_type",
+          "max_tx_horizon_checked",
+          "solve_time_ms"
+        ],
+        "title": "EquivalenceVerificationResult",
+        "description": "Complete result of checking formal equivalence up to `max_tx_horizon` transactions."
+      },
+      "FieldMappingAudit": {
+        "properties": {
+          "source_key": {
+            "type": "string",
+            "title": "Source Key"
+          },
+          "raw_value_repr": {
+            "type": "string",
+            "title": "Raw Value Repr"
+          },
+          "target_promo_ir_path": {
+            "type": "string",
+            "title": "Target Promo Ir Path"
+          },
+          "normalized_value_repr": {
+            "type": "string",
+            "title": "Normalized Value Repr"
+          },
+          "note_vi": {
+            "type": "string",
+            "title": "Note Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_key",
+          "raw_value_repr",
+          "target_promo_ir_path",
+          "normalized_value_repr",
+          "note_vi"
+        ],
+        "title": "FieldMappingAudit",
+        "description": "Audit record showing how one legacy config field mapped into `PromoIR`."
+      },
+      "FieldPatchDiff": {
+        "properties": {
+          "field_path": {
+            "type": "string",
+            "title": "Field Path"
+          },
+          "promise_value": {
+            "title": "Promise Value"
+          },
+          "config_value": {
+            "title": "Config Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field_path",
+          "promise_value",
+          "config_value"
+        ],
+        "title": "FieldPatchDiff",
+        "description": "Exact JSON-path difference between Promise spec and Config spec."
+      },
+      "GoldenSeedScenario": {
+        "properties": {
+          "scenario_id": {
+            "type": "string",
+            "title": "Scenario Id"
+          },
+          "title_vi": {
+            "type": "string",
+            "title": "Title Vi"
+          },
+          "category_tag": {
+            "type": "string",
+            "title": "Category Tag"
+          },
+          "promise_text_vi": {
+            "type": "string",
+            "title": "Promise Text Vi"
+          },
+          "config_summary_vi": {
+            "type": "string",
+            "title": "Config Summary Vi"
+          },
+          "promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "expected_risk_type": {
+            "$ref": "#/components/schemas/DiscrepancyRiskType"
+          },
+          "expected_min_tx_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Min Tx Count"
+          },
+          "ambiguity_question_hint_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ambiguity Question Hint Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scenario_id",
+          "title_vi",
+          "category_tag",
+          "promise_text_vi",
+          "config_summary_vi",
+          "promise_spec",
+          "config_spec",
+          "expected_risk_type"
+        ],
+        "title": "GoldenSeedScenario",
+        "description": "Self-contained ground-truth scenario for Studio 1-click presets & Gate 1 tests."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthCheckResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status"
+          },
+          "db_ok": {
+            "type": "boolean",
+            "title": "Db Ok"
+          },
+          "z3_ok": {
+            "type": "boolean",
+            "title": "Z3 Ok"
+          },
+          "z3_version": {
+            "type": "string",
+            "title": "Z3 Version"
+          },
+          "configured_llm_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Configured Llm Providers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "db_ok",
+          "z3_ok",
+          "z3_version",
+          "configured_llm_providers"
+        ],
+        "title": "HealthCheckResponse"
+      },
+      "ImportLegacyConfigRequest": {
+        "properties": {
+          "raw_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Raw Json"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "raw_json"
+        ],
+        "title": "ImportLegacyConfigRequest"
+      },
+      "LegacyConfigImportResult": {
+        "properties": {
+          "detected_format": {
+            "type": "string",
+            "enum": [
+              "PROMO_IR_NATIVE",
+              "MOMO_CMS_CAMEL",
+              "TALON_ONE_RULE",
+              "GENERIC_FINTECH_JSON"
+            ],
+            "title": "Detected Format"
+          },
+          "mapped_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "field_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/FieldMappingAudit"
+            },
+            "type": "array",
+            "title": "Field Mappings"
+          },
+          "unrecognized_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unrecognized Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detected_format",
+          "mapped_spec",
+          "field_mappings",
+          "unrecognized_keys"
+        ],
+        "title": "LegacyConfigImportResult",
+        "description": "Result of adapting an external JSON configuration into `PromoIR`."
+      },
+      "LegacyConfigSample": {
+        "properties": {
+          "sample_id": {
+            "type": "string",
+            "title": "Sample Id"
+          },
+          "title_vi": {
+            "type": "string",
+            "title": "Title Vi"
+          },
+          "format_type": {
+            "type": "string",
+            "enum": [
+              "PROMO_IR_NATIVE",
+              "MOMO_CMS_CAMEL",
+              "TALON_ONE_RULE",
+              "GENERIC_FINTECH_JSON"
+            ],
+            "title": "Format Type"
+          },
+          "paired_promise_text_vi": {
+            "type": "string",
+            "title": "Paired Promise Text Vi"
+          },
+          "raw_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Raw Json"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sample_id",
+          "title_vi",
+          "format_type",
+          "paired_promise_text_vi",
+          "raw_json"
+        ],
+        "title": "LegacyConfigSample",
+        "description": "Ready-to-click sample legacy JSON payload for instant Studio testing."
+      },
+      "LinkedBankStatus": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "LINKED_EXISTING",
+          "LINKED_FIRST_TIME"
+        ],
+        "title": "LinkedBankStatus",
+        "description": "Customer bank-account linkage state."
+      },
+      "MonetaryCapBehavior": {
+        "type": "string",
+        "enum": [
+          "CLIP",
+          "REJECT_IF_EXCEEDS"
+        ],
+        "title": "MonetaryCapBehavior",
+        "description": "Behavior when a transaction's reward exceeds remaining per-user monetary budget."
+      },
+      "MultiCampaignStackingResult": {
+        "properties": {
+          "is_safe_within_ceiling": {
+            "type": "boolean",
+            "title": "Is Safe Within Ceiling"
+          },
+          "is_negative_margin_exploit": {
+            "type": "boolean",
+            "title": "Is Negative Margin Exploit"
+          },
+          "max_subsidy_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 100.0,
+            "title": "Max Subsidy Bps"
+          },
+          "solve_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Time Ms"
+          },
+          "triggered_campaign_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggered Campaign Ids"
+          },
+          "witness_customer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "witness_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxEvent"
+            },
+            "type": "array",
+            "title": "Witness Transactions"
+          },
+          "retained_merchandise_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Retained Merchandise Vnd",
+            "default": 0
+          },
+          "combined_final_reward_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Combined Final Reward Vnd",
+            "default": 0
+          },
+          "effective_subsidy_rate_pct": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Effective Subsidy Rate Pct",
+            "default": 0.0
+          },
+          "per_campaign_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignPayoutBreakdown"
+            },
+            "type": "array",
+            "title": "Per Campaign Breakdown"
+          },
+          "verified_by_python_oracle": {
+            "type": "boolean",
+            "title": "Verified By Python Oracle",
+            "default": true
+          },
+          "remediation_vi": {
+            "type": "string",
+            "title": "Remediation Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "is_safe_within_ceiling",
+          "is_negative_margin_exploit",
+          "max_subsidy_bps",
+          "solve_time_ms",
+          "remediation_vi"
+        ],
+        "title": "MultiCampaignStackingResult",
+        "description": "Formal verification report for a portfolio of concurrent campaigns."
+      },
+      "MultiVoucherSplitRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShoppingCartItem"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Items"
+          },
+          "voucher_specs": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignSpec"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Voucher Specs"
+          },
+          "voucher_texts_vi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Voucher Texts Vi"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "shipping_fee_per_order_vnd": {
+            "type": "integer",
+            "maximum": 500000.0,
+            "minimum": 0.0,
+            "title": "Shipping Fee Per Order Vnd",
+            "default": 15000
+          },
+          "checkout_minute": {
+            "type": "integer",
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "Checkout Minute",
+            "default": 730
+          },
+          "prefer_llm": {
+            "type": "boolean",
+            "title": "Prefer Llm",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "MultiVoucherSplitRequest"
+      },
+      "MultiVoucherSplitResult": {
+        "properties": {
+          "recommended_strategy": {
+            "type": "string",
+            "enum": [
+              "SPLIT_2_ORDERS",
+              "MERGE_1_ORDER"
+            ],
+            "title": "Recommended Strategy"
+          },
+          "optimal_steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSubOrderExecution"
+            },
+            "type": "array",
+            "title": "Optimal Steps"
+          },
+          "optimal_total_merchandise_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Optimal Total Merchandise Vnd"
+          },
+          "optimal_total_shipping_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Optimal Total Shipping Vnd"
+          },
+          "optimal_total_cashback_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Optimal Total Cashback Vnd"
+          },
+          "optimal_net_out_of_pocket_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Optimal Net Out Of Pocket Vnd"
+          },
+          "merged_best_cashback_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Merged Best Cashback Vnd"
+          },
+          "merged_best_out_of_pocket_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Merged Best Out Of Pocket Vnd"
+          },
+          "extra_net_saving_vs_merge_vnd": {
+            "type": "integer",
+            "title": "Extra Net Saving Vs Merge Vnd",
+            "description": "Số tiền thực chi tiết kiệm thêm của phương án tối ưu so với gộp 1 đơn (>= 0)."
+          },
+          "sequence_sensitivity_note_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Sensitivity Note Vi"
+          },
+          "headline_advice_vi": {
+            "type": "string",
+            "title": "Headline Advice Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recommended_strategy",
+          "optimal_steps",
+          "optimal_total_merchandise_vnd",
+          "optimal_total_shipping_vnd",
+          "optimal_total_cashback_vnd",
+          "optimal_net_out_of_pocket_vnd",
+          "merged_best_cashback_vnd",
+          "merged_best_out_of_pocket_vnd",
+          "extra_net_saving_vs_merge_vnd",
+          "headline_advice_vi"
+        ],
+        "title": "MultiVoucherSplitResult",
+        "description": "Comparison of Optimal Split/Sequence Plan vs Best Merged Single-Order Plan."
+      },
+      "OrderSequenceMode": {
+        "type": "string",
+        "enum": [
+          "ALL_QUALIFYING",
+          "FIRST_QUALIFYING",
+          "FIRST_SUCCESSFUL_TX",
+          "FIRST_ATTEMPTED_TX",
+          "EXACT_NTH_SUCCESSFUL_TX"
+        ],
+        "title": "OrderSequenceMode",
+        "description": "How 'first order' or order sequence eligibility is evaluated over user history.\n\n- ALL_QUALIFYING: Every qualifying order is eligible (subject to usage/budget caps).\n- FIRST_QUALIFYING: The first order that satisfies all eligibility conditions wins;\n  earlier non-qualifying orders do NOT burn eligibility.\n- FIRST_SUCCESSFUL_TX: Only the user's very first paid (`status != CANCELLED`) order\n  is inspected. If it fails threshold/category/etc., all subsequent orders earn 0 VND.\n- FIRST_ATTEMPTED_TX: Only `tx_index == 1` (including `CANCELLED` orders!) is\n  inspected; cancelling order #1 permanently burns new-order eligibility.\n- EXACT_NTH_SUCCESSFUL_TX: Only the exact N-th paid (`status != CANCELLED`) order\n  in history is eligible."
+      },
+      "OrphanFinding": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "PROMISE_ORPHAN_IN_CONFIG",
+              "HIDDEN_GUARD_IN_CONFIG"
+            ],
+            "title": "Direction"
+          },
+          "field_path": {
+            "type": "string",
+            "title": "Field Path"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "HIGH"
+            ],
+            "title": "Severity"
+          },
+          "message_vi": {
+            "type": "string",
+            "title": "Message Vi"
+          },
+          "action_recommendation_vi": {
+            "type": "string",
+            "title": "Action Recommendation Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "direction",
+          "field_path",
+          "severity",
+          "message_vi",
+          "action_recommendation_vi"
+        ],
+        "title": "OrphanFinding",
+        "description": "Single orphan clause or hidden guard discrepancy between Promise and Config."
+      },
+      "ParseAndAmbiguityRequest": {
+        "properties": {
+          "promise_text_vi": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 5,
+            "title": "Promise Text Vi"
+          },
+          "config_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaign_id": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Campaign Id",
+            "default": "camp-studio"
+          },
+          "prefer_llm": {
+            "type": "boolean",
+            "title": "Prefer Llm",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "promise_text_vi"
+        ],
+        "title": "ParseAndAmbiguityRequest"
+      },
+      "ParseAndAmbiguityResponse": {
+        "properties": {
+          "compiled_promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "compiler_engine": {
+            "type": "string",
+            "title": "Compiler Engine"
+          },
+          "clause_coverage": {
+            "items": {
+              "$ref": "#/components/schemas/ClauseCoverageItem"
+            },
+            "type": "array",
+            "title": "Clause Coverage"
+          },
+          "ambiguity_questions": {
+            "items": {
+              "$ref": "#/components/schemas/AmbiguityQuestion"
+            },
+            "type": "array",
+            "title": "Ambiguity Questions"
+          },
+          "orphan_findings": {
+            "items": {
+              "$ref": "#/components/schemas/OrphanFinding"
+            },
+            "type": "array",
+            "title": "Orphan Findings"
+          },
+          "promise_plain_vi_bullets": {
+            "items": {
+              "$ref": "#/components/schemas/PlainViBullet"
+            },
+            "type": "array",
+            "title": "Promise Plain Vi Bullets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "compiled_promise_spec",
+          "compiler_engine",
+          "clause_coverage",
+          "ambiguity_questions",
+          "orphan_findings"
+        ],
+        "title": "ParseAndAmbiguityResponse"
+      },
+      "PaymentSource": {
+        "type": "string",
+        "enum": [
+          "MOMO_WALLET",
+          "POSTPAID_WALLET",
+          "LINKED_BANK",
+          "CREDIT_CARD"
+        ],
+        "title": "PaymentSource",
+        "description": "Funding instrument used at checkout."
+      },
+      "PayoutTrace": {
+        "properties": {
+          "total_initial_granted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Initial Granted"
+          },
+          "total_clawed_back": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Clawed Back"
+          },
+          "total_final_reward": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Final Reward"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TxPayoutStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total_initial_granted",
+          "total_clawed_back",
+          "total_final_reward",
+          "steps"
+        ],
+        "title": "PayoutTrace",
+        "description": "Full evaluation trace of a `CampaignSpec` over `(CustomerProfile, list[TxEvent])`."
+      },
+      "PlainViBullet": {
+        "properties": {
+          "dimension_id": {
+            "type": "string",
+            "title": "Dimension Id"
+          },
+          "dimension_title_vi": {
+            "type": "string",
+            "title": "Dimension Title Vi"
+          },
+          "plain_vi": {
+            "type": "string",
+            "title": "Plain Vi"
+          },
+          "has_strict_trap": {
+            "type": "boolean",
+            "title": "Has Strict Trap",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dimension_id",
+          "dimension_title_vi",
+          "plain_vi"
+        ],
+        "title": "PlainViBullet",
+        "description": "Single human-readable Vietnamese rule bullet rendered from `PromoIR`."
+      },
+      "PlainViSemanticDiffItem": {
+        "properties": {
+          "dimension_id": {
+            "type": "string",
+            "title": "Dimension Id"
+          },
+          "dimension_title_vi": {
+            "type": "string",
+            "title": "Dimension Title Vi"
+          },
+          "promise_plain_vi": {
+            "type": "string",
+            "title": "Promise Plain Vi"
+          },
+          "config_plain_vi": {
+            "type": "string",
+            "title": "Config Plain Vi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dimension_id",
+          "dimension_title_vi",
+          "promise_plain_vi",
+          "config_plain_vi"
+        ],
+        "title": "PlainViSemanticDiffItem",
+        "description": "Dimension-level plain-Vietnamese contrast between Promise and Config."
+      },
+      "PlannedSubOrderExecution": {
+        "properties": {
+          "order_step": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Order Step"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShoppingCartItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "merchandise_subtotal_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Merchandise Subtotal Vnd"
+          },
+          "shipping_fee_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shipping Fee Vnd"
+          },
+          "applied_campaign_id": {
+            "type": "string",
+            "title": "Applied Campaign Id"
+          },
+          "applied_campaign_name": {
+            "type": "string",
+            "title": "Applied Campaign Name"
+          },
+          "recommended_payment_source": {
+            "$ref": "#/components/schemas/PaymentSource"
+          },
+          "earned_cashback_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Earned Cashback Vnd"
+          },
+          "net_out_of_pocket_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Net Out Of Pocket Vnd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order_step",
+          "items",
+          "merchandise_subtotal_vnd",
+          "shipping_fee_vnd",
+          "applied_campaign_id",
+          "applied_campaign_name",
+          "recommended_payment_source",
+          "earned_cashback_vnd",
+          "net_out_of_pocket_vnd"
+        ],
+        "title": "PlannedSubOrderExecution",
+        "description": "Exact execution step in an optimal checkout plan (Order #1, Order #2...)."
+      },
+      "QuotaConsumptionMode": {
+        "type": "string",
+        "enum": [
+          "CONSUME_ON_PAID_NO_RESTORE",
+          "RESTORE_ON_FULL_CLAWBACK"
+        ],
+        "title": "QuotaConsumptionMode",
+        "description": "Whether usage/monetary caps are restored if a transaction's reward is clawed back."
+      },
+      "RegressionCaseDTO": {
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "title": "Test Id"
+          },
+          "campaign_id": {
+            "type": "string",
+            "title": "Campaign Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source_direction": {
+            "type": "string",
+            "title": "Source Direction"
+          },
+          "created_at_iso": {
+            "type": "string",
+            "title": "Created At Iso"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxEvent"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "expected_final_reward_vnd": {
+            "type": "integer",
+            "title": "Expected Final Reward Vnd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "test_id",
+          "campaign_id",
+          "title",
+          "source_direction",
+          "created_at_iso",
+          "customer",
+          "transactions",
+          "expected_final_reward_vnd"
+        ],
+        "title": "RegressionCaseDTO",
+        "description": "Serializable representation of a locked regression test case."
+      },
+      "RegressionCaseRunOutcome": {
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "title": "Test Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "expected_final_reward_vnd": {
+            "type": "integer",
+            "title": "Expected Final Reward Vnd"
+          },
+          "actual_final_reward_vnd": {
+            "type": "integer",
+            "title": "Actual Final Reward Vnd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "test_id",
+          "title",
+          "passed",
+          "expected_final_reward_vnd",
+          "actual_final_reward_vnd"
+        ],
+        "title": "RegressionCaseRunOutcome",
+        "description": "Result of replaying one regression test case against a candidate `CampaignSpec`."
+      },
+      "RegressionSuiteResponse": {
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "title": "Campaign Id"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/RegressionCaseDTO"
+            },
+            "type": "array",
+            "title": "Cases"
+          },
+          "pytest_code": {
+            "type": "string",
+            "title": "Pytest Code"
+          },
+          "junit5_java_code": {
+            "type": "string",
+            "title": "Junit5 Java Code",
+            "default": ""
+          },
+          "go_test_code": {
+            "type": "string",
+            "title": "Go Test Code",
+            "default": ""
+          },
+          "postman_collection_json": {
+            "type": "string",
+            "title": "Postman Collection Json",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "campaign_id",
+          "cases",
+          "pytest_code"
+        ],
+        "title": "RegressionSuiteResponse"
+      },
+      "ResolveAmbiguityRequest": {
+        "properties": {
+          "base_promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "ambiguity_questions": {
+            "items": {
+              "$ref": "#/components/schemas/AmbiguityQuestion"
+            },
+            "type": "array",
+            "title": "Ambiguity Questions"
+          },
+          "resolutions": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "A",
+                "B"
+              ]
+            },
+            "type": "object",
+            "title": "Resolutions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_promise_spec",
+          "ambiguity_questions",
+          "resolutions"
+        ],
+        "title": "ResolveAmbiguityRequest"
+      },
+      "ResolveAmbiguityResponse": {
+        "properties": {
+          "resolved_promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "resolved_promise_spec"
+        ],
+        "title": "ResolveAmbiguityResponse"
+      },
+      "RewardFormula": {
+        "properties": {
+          "reward_type": {
+            "$ref": "#/components/schemas/RewardType",
+            "description": "Kiểu công thức tính tiền hoàn / giảm giá.",
+            "default": "FIXED",
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Loại công thức thưởng"
+          },
+          "fixed_amount": {
+            "type": "integer",
+            "maximum": 50000000.0,
+            "minimum": 0.0,
+            "title": "Fixed Amount",
+            "description": "Số tiền hoàn cố định mỗi giao dịch đạt chuẩn (VNĐ).",
+            "default": 20000,
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Số tiền thưởng cố định (VNĐ)"
+          },
+          "rate_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Rate Bps",
+            "description": "Tỷ lệ hoàn tiền theo basis points (ví dụ 500 = 5%, 1000 = 10%).",
+            "default": 0,
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Tỷ lệ % (bps, 100 = 1%)"
+          },
+          "reward_basis": {
+            "$ref": "#/components/schemas/AmountBasis",
+            "description": "Cơ sở tiền dùng để nhân phần trăm hoặc xét bậc thưởng.",
+            "default": "NET_EXCL_SHIPPING",
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Cơ sở tính % / bậc thưởng"
+          },
+          "rounding_mode": {
+            "$ref": "#/components/schemas/RoundingMode",
+            "description": "Quy tắc làm tròn tiền lẻ VNĐ khi nhân phần trăm.",
+            "default": "FLOOR",
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Quy tắc làm tròn VNĐ"
+          },
+          "per_tx_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Tx Cap",
+            "description": "Số tiền thưởng tối đa cho 1 giao dịch (VNĐ, None = không giới hạn).",
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Trần thưởng mỗi đơn (VNĐ)"
+          },
+          "cap_at_net_paid": {
+            "type": "boolean",
+            "title": "Cap At Net Paid",
+            "description": "Giới hạn tiền hoàn không vượt quá số tiền hàng khách thực trả.",
+            "default": false,
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Không vượt quá tiền thực trả"
+          },
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/TierBracket"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Tiers",
+            "description": "Danh sách bậc thưởng tăng dần khi `reward_type == TIERED`.",
+            "vi_group": "Công thức thưởng",
+            "vi_label": "Các bậc thưởng lũy tiến"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RewardFormula",
+        "description": "Dimension 6: Single-transaction reward calculation formula."
+      },
+      "RewardType": {
+        "type": "string",
+        "enum": [
+          "FIXED",
+          "PERCENTAGE",
+          "TIERED"
+        ],
+        "title": "RewardType",
+        "description": "Formula structure for single-transaction payout."
+      },
+      "RoundTripBackTranslation": {
+        "properties": {
+          "promise_bullets": {
+            "items": {
+              "$ref": "#/components/schemas/PlainViBullet"
+            },
+            "type": "array",
+            "title": "Promise Bullets"
+          },
+          "config_bullets": {
+            "items": {
+              "$ref": "#/components/schemas/PlainViBullet"
+            },
+            "type": "array",
+            "title": "Config Bullets"
+          },
+          "semantic_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/PlainViSemanticDiffItem"
+            },
+            "type": "array",
+            "title": "Semantic Diffs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "promise_bullets",
+          "config_bullets",
+          "semantic_diffs"
+        ],
+        "title": "RoundTripBackTranslation",
+        "description": "Full plain-Vietnamese back-translation of Promise, Config, and their Semantic Diff."
+      },
+      "RoundingMode": {
+        "type": "string",
+        "enum": [
+          "FLOOR",
+          "ROUND_HALF_UP",
+          "FLOOR_THOUSAND"
+        ],
+        "title": "RoundingMode",
+        "description": "Integer VND rounding rule for percentage payouts (`rate_bps / 10_000`)."
+      },
+      "ShopperApiResponse": {
+        "properties": {
+          "compiled_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "compiler_engine": {
+            "type": "string",
+            "title": "Compiler Engine"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ShopperCheckResult"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "compiled_spec",
+          "compiler_engine",
+          "result"
+        ],
+        "title": "ShopperApiResponse"
+      },
+      "ShopperCheckRequest": {
+        "properties": {
+          "promise_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Text Vi"
+          },
+          "campaign_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "planned_tx": {
+            "$ref": "#/components/schemas/TxEvent"
+          },
+          "prior_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TxEvent"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Prior Transactions"
+          },
+          "max_topup_vnd": {
+            "type": "integer",
+            "maximum": 2000000.0,
+            "minimum": 0.0,
+            "title": "Max Topup Vnd",
+            "default": 200000
+          },
+          "prefer_llm": {
+            "type": "boolean",
+            "title": "Prefer Llm",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "planned_tx"
+        ],
+        "title": "ShopperCheckRequest"
+      },
+      "ShopperCheckResult": {
+        "properties": {
+          "qualifies_currently": {
+            "type": "boolean",
+            "title": "Qualifies Currently"
+          },
+          "current_reward_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Current Reward Vnd"
+          },
+          "current_out_of_pocket_vnd": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Current Out Of Pocket Vnd"
+          },
+          "trap_warnings_vi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Trap Warnings Vi"
+          },
+          "best_net_saving_advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CartAdjustmentAdvice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unlock_reward_advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CartAdjustmentAdvice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline_trace": {
+            "$ref": "#/components/schemas/PayoutTrace"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "qualifies_currently",
+          "current_reward_vnd",
+          "current_out_of_pocket_vnd",
+          "trap_warnings_vi",
+          "baseline_trace"
+        ],
+        "title": "ShopperCheckResult",
+        "description": "Full response for the B2C Shopper Cashback & Trap Checker (`/shopper`)."
+      },
+      "ShoppingCartItem": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Item Id"
+          },
+          "name_vi": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name Vi"
+          },
+          "price_vnd": {
+            "type": "integer",
+            "maximum": 50000000.0,
+            "minimum": 1000.0,
+            "title": "Price Vnd"
+          },
+          "category": {
+            "$ref": "#/components/schemas/TxCategory",
+            "default": "ECOMMERCE"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_id",
+          "name_vi",
+          "price_vnd"
+        ],
+        "title": "ShoppingCartItem",
+        "description": "Individual item in a shopper's basket for split-vs-merge optimization."
+      },
+      "StackableCampaignEntry": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "owner_team_vi": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Owner Team Vi",
+            "default": "Team Marketing"
+          },
+          "mutex_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mutex Group",
+            "description": "Nhóm loại trừ lẫn nhau (các chiến dịch cùng mã nhóm không thể cùng nổ thưởng)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "StackableCampaignEntry",
+        "description": "One active campaign in a multi-campaign portfolio audit."
+      },
+      "StackingVerifyRequest": {
+        "properties": {
+          "campaigns": {
+            "items": {
+              "$ref": "#/components/schemas/StackableCampaignEntry"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Campaigns"
+          },
+          "max_subsidy_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 100.0,
+            "title": "Max Subsidy Bps",
+            "default": 3000
+          },
+          "max_horizon": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Max Horizon",
+            "default": 2
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "campaigns"
+        ],
+        "title": "StackingVerifyRequest"
+      },
+      "ThreeWayBannerVerifyRequest": {
+        "properties": {
+          "image_base64": {
+            "type": "string",
+            "minLength": 16,
+            "title": "Image Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Mime Type",
+            "default": "image/png"
+          },
+          "config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "detailed_terms_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailed Terms Text Vi"
+          },
+          "fallback_ocr_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Ocr Text Vi"
+          },
+          "max_horizon": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Max Horizon",
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_base64",
+          "config_spec"
+        ],
+        "title": "ThreeWayBannerVerifyRequest"
+      },
+      "ThreeWayBannerVerifyResponse": {
+        "properties": {
+          "extraction_engine": {
+            "type": "string",
+            "title": "Extraction Engine"
+          },
+          "banner_extraction": {
+            "$ref": "#/components/schemas/BannerVisionExtractedPayload"
+          },
+          "compiled_banner_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "compiled_terms_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "banner_vs_config": {
+            "$ref": "#/components/schemas/EquivalenceVerificationResult"
+          },
+          "banner_vs_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquivalenceVerificationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "extraction_engine",
+          "banner_extraction",
+          "compiled_banner_spec",
+          "banner_vs_config"
+        ],
+        "title": "ThreeWayBannerVerifyResponse",
+        "description": "Complete 3-Way Check (`Banner Image` vs `Detailed T&C` vs `System Config JSON`)."
+      },
+      "TierBracket": {
+        "properties": {
+          "min_amount": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Min Amount",
+            "description": "Mức ngưỡng bắt đầu của bậc thưởng (VNĐ)."
+          },
+          "threshold_op": {
+            "$ref": "#/components/schemas/ComparisonOp",
+            "description": "Toán tử so sánh ngưỡng bậc (`GTE` hoặc `GT`).",
+            "default": "GTE"
+          },
+          "tier_reward_type": {
+            "type": "string",
+            "enum": [
+              "FIXED",
+              "PERCENTAGE"
+            ],
+            "title": "Tier Reward Type",
+            "description": "Bậc thưởng trả số tiền cố định hay theo phần trăm.",
+            "default": "FIXED"
+          },
+          "fixed_amount": {
+            "type": "integer",
+            "maximum": 50000000.0,
+            "minimum": 0.0,
+            "title": "Fixed Amount",
+            "description": "Số tiền thưởng cố định của bậc (VNĐ).",
+            "default": 0
+          },
+          "rate_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Rate Bps",
+            "description": "Tỷ lệ thưởng của bậc tính bằng basis points (100 bps = 1%).",
+            "default": 0
+          },
+          "tier_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Cap",
+            "description": "Trần thưởng tối đa riêng của bậc này (nếu có)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "min_amount"
+        ],
+        "title": "TierBracket",
+        "description": "Single slab in a progressive/tiered cashback schedule."
+      },
+      "TimeReferenceMode": {
+        "type": "string",
+        "enum": [
+          "CREATED_TIME",
+          "PAID_TIME"
+        ],
+        "title": "TimeReferenceMode",
+        "description": "Timestamp used to evaluate campaign day/hour window and daily cap."
+      },
+      "TxCategory": {
+        "type": "string",
+        "enum": [
+          "ECOMMERCE",
+          "FNB",
+          "SUPERMARKET",
+          "MOVIE",
+          "BILL_ELECTRIC",
+          "BILL_WATER",
+          "TELECOM_TOPUP",
+          "P2P_TRANSFER"
+        ],
+        "title": "TxCategory",
+        "description": "Payment service / merchant category code (MCC group)."
+      },
+      "TxEvent": {
+        "properties": {
+          "tx_index": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Tx Index",
+            "description": "Số thứ tự giao dịch theo thời gian tạo đơn (1..K).",
+            "default": 1,
+            "vi_group": "Giao dịch",
+            "vi_label": "Thứ tự đơn"
+          },
+          "created_day": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Created Day",
+            "description": "Ngày tạo đơn tính từ ngày mở chiến dịch (0 = ngày đầu tiên).",
+            "default": 0,
+            "vi_group": "Thời gian",
+            "vi_label": "Ngày tạo đơn"
+          },
+          "created_minute": {
+            "type": "integer",
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "Created Minute",
+            "description": "Phút trong ngày lúc tạo đơn (0 = 00:00, 720 = 12:00, 1439 = 23:59).",
+            "default": 720,
+            "vi_group": "Thời gian",
+            "vi_label": "Phút tạo đơn (0-1439)"
+          },
+          "payment_lag_minutes": {
+            "type": "integer",
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Payment Lag Minutes",
+            "description": "Độ trễ (phút) từ lúc tạo đơn đến khi thanh toán thành công.",
+            "default": 0,
+            "vi_group": "Thời gian",
+            "vi_label": "Độ trễ thanh toán (phút)"
+          },
+          "gross_amount": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1000.0,
+            "title": "Gross Amount",
+            "description": "Tổng tiền hàng gốc chưa trừ giảm giá phụ (VNĐ).",
+            "default": 200000,
+            "vi_group": "Số tiền",
+            "vi_label": "Giá trị đơn gốc (VNĐ)"
+          },
+          "other_discount": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Other Discount",
+            "description": "Giảm giá từ mã shop / ưu đãi trước thanh toán (VNĐ).",
+            "default": 0,
+            "vi_group": "Số tiền",
+            "vi_label": "Giảm giá phụ / mã shop (VNĐ)"
+          },
+          "shipping_fee": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Shipping Fee",
+            "description": "Phí vận chuyển (VNĐ).",
+            "default": 0,
+            "vi_group": "Số tiền",
+            "vi_label": "Phí giao hàng (VNĐ)"
+          },
+          "category": {
+            "$ref": "#/components/schemas/TxCategory",
+            "description": "Danh mục dịch vụ / ngành hàng của giao dịch.",
+            "default": "ECOMMERCE",
+            "vi_group": "Phạm vi",
+            "vi_label": "Danh mục dịch vụ"
+          },
+          "payment_source": {
+            "$ref": "#/components/schemas/PaymentSource",
+            "description": "Nguồn tiền dùng để thanh toán.",
+            "default": "MOMO_WALLET",
+            "vi_group": "Phạm vi",
+            "vi_label": "Nguồn tiền thanh toán"
+          },
+          "merchant_whitelisted": {
+            "type": "boolean",
+            "title": "Merchant Whitelisted",
+            "description": "Giao dịch thực hiện tại đối tác nằm trong danh sách áp dụng.",
+            "default": true,
+            "vi_group": "Phạm vi",
+            "vi_label": "Đối tác thuộc danh sách"
+          },
+          "has_other_promo": {
+            "type": "boolean",
+            "title": "Has Other Promo",
+            "description": "Khách đang áp dụng đồng thời một chương trình ưu đãi khác trên ví.",
+            "default": false,
+            "vi_group": "Phạm vi",
+            "vi_label": "Dùng kèm ưu đãi khác"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TxStatus",
+            "description": "Trạng thái vòng đời cuối cùng của đơn hàng.",
+            "default": "SUCCESS",
+            "vi_group": "Vòng đời đơn",
+            "vi_label": "Trạng thái đơn"
+          },
+          "refund_amount": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Refund Amount",
+            "description": "Số tiền hàng được hoàn trả lại cho khách (VNĐ, tính trên phần tiền hàng thực trả).",
+            "default": 0,
+            "vi_group": "Vòng đời đơn",
+            "vi_label": "Số tiền hoàn trả (VNĐ)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TxEvent",
+        "description": "Dimensions 2-5: Single transaction event in a chronological customer history."
+      },
+      "TxPayoutStep": {
+        "properties": {
+          "tx_index": {
+            "type": "integer",
+            "title": "Tx Index"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TxStatus"
+          },
+          "eligible_at_checkout": {
+            "type": "boolean",
+            "title": "Eligible At Checkout"
+          },
+          "initial_granted_reward": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Initial Granted Reward",
+            "description": "Tiền thưởng cấp ngay lúc thanh toán thành công (trước khi xét hoàn đơn)."
+          },
+          "clawed_back_amount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Clawed Back Amount",
+            "description": "Số tiền thưởng bị thu hồi do hoàn trả hàng."
+          },
+          "final_net_reward": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Final Net Reward",
+            "description": "Số tiền thưởng thực tế khách giữ được ở cuối vòng đời đơn."
+          },
+          "rejection_or_adjustment_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rejection Or Adjustment Reasons"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tx_index",
+          "status",
+          "eligible_at_checkout",
+          "initial_granted_reward",
+          "clawed_back_amount",
+          "final_net_reward"
+        ],
+        "title": "TxPayoutStep",
+        "description": "Detailed deterministic audit log for one transaction in `ReferenceInterpreter`."
+      },
+      "TxStatus": {
+        "type": "string",
+        "enum": [
+          "SUCCESS",
+          "CANCELLED",
+          "REFUNDED_FULL",
+          "REFUNDED_PARTIAL"
+        ],
+        "title": "TxStatus",
+        "description": "Lifecycle outcome of a transaction event."
+      },
+      "UserSegment": {
+        "type": "string",
+        "enum": [
+          "STANDARD",
+          "VIP",
+          "STUDENT",
+          "MERCHANT_PARTNER"
+        ],
+        "title": "UserSegment",
+        "description": "Concrete customer segment classification (no ambiguous wildcard value)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VerifyEquivalenceRequest": {
+        "properties": {
+          "promise_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promise_text_vi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Text Vi"
+          },
+          "config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "campaign_id": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Campaign Id",
+            "default": "camp-studio"
+          },
+          "max_horizon": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Horizon",
+            "default": 4
+          },
+          "prefer_llm": {
+            "type": "boolean",
+            "title": "Prefer Llm",
+            "default": true
+          },
+          "persist_run": {
+            "type": "boolean",
+            "title": "Persist Run",
+            "default": true
+          },
+          "blast_assumptions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlastRadiusAssumptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "config_spec"
+        ],
+        "title": "VerifyEquivalenceRequest"
+      },
+      "VerifyEquivalenceResponse": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "permalink_path": {
+            "type": "string",
+            "title": "Permalink Path"
+          },
+          "created_at_iso": {
+            "type": "string",
+            "title": "Created At Iso"
+          },
+          "campaign_id": {
+            "type": "string",
+            "title": "Campaign Id"
+          },
+          "promise_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "config_spec": {
+            "$ref": "#/components/schemas/CampaignSpec"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/EquivalenceVerificationResult"
+          },
+          "orphan_findings": {
+            "items": {
+              "$ref": "#/components/schemas/OrphanFinding"
+            },
+            "type": "array",
+            "title": "Orphan Findings"
+          },
+          "dual_patch": {
+            "$ref": "#/components/schemas/DualPatchProposal"
+          },
+          "regression_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/RegressionCaseRunOutcome"
+            },
+            "type": "array",
+            "title": "Regression Outcomes"
+          },
+          "roundtrip_translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundTripBackTranslation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blast_radius": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlastRadiusReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run_id",
+          "permalink_path",
+          "created_at_iso",
+          "campaign_id",
+          "promise_spec",
+          "config_spec",
+          "verification",
+          "orphan_findings",
+          "dual_patch",
+          "regression_outcomes"
+        ],
+        "title": "VerifyEquivalenceResponse"
+      }
+    }
+  }
+}

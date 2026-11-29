@@ -1,0 +1,709 @@
+{
+  "$defs": {
+    "AmountBasis": {
+      "description": "Monetary base used for threshold comparison or percentage reward calculation.",
+      "enum": [
+        "GROSS",
+        "NET_EXCL_SHIPPING",
+        "NET_INCL_SHIPPING"
+      ],
+      "title": "AmountBasis",
+      "type": "string"
+    },
+    "CapAndLifecyclePolicy": {
+      "additionalProperties": false,
+      "description": "Dimension 7: Cumulative usage caps, monetary caps, and refund clawback rules.",
+      "properties": {
+        "max_uses_per_day": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Số lần hưởng ưu đãi tối đa mỗi ngày trên 1 khách hàng.",
+          "title": "Max Uses Per Day",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Giới hạn lượt / ngày"
+        },
+        "max_uses_campaign": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 1,
+          "description": "Tổng số lần hưởng ưu đãi tối đa toàn chiến dịch trên 1 khách hàng.",
+          "title": "Max Uses Campaign",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Giới hạn lượt / chiến dịch"
+        },
+        "max_total_reward_per_user": {
+          "anyOf": [
+            {
+              "maximum": 100000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tổng tiền thưởng tích lũy tối đa cho mỗi khách hàng trong toàn chiến dịch (VNĐ).",
+          "title": "Max Total Reward Per User",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Trần tổng tiền / khách (VNĐ)"
+        },
+        "monetary_cap_behavior": {
+          "$ref": "#/$defs/MonetaryCapBehavior",
+          "default": "CLIP",
+          "description": "Xử lý khi phần thưởng đơn mới vượt quá trần tổng tiền còn lại của khách.",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Cách xử lý chạm trần tổng"
+        },
+        "clawback_policy": {
+          "$ref": "#/$defs/ClawbackPolicy",
+          "default": "RECOMPUTE_ON_REMAINING",
+          "description": "Chính sách thu hồi / tính lại tiền thưởng khi khách hoàn tiền 1 phần hoặc toàn bộ.",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Chính sách thu hồi khi hoàn đơn"
+        },
+        "quota_consumption_mode": {
+          "$ref": "#/$defs/QuotaConsumptionMode",
+          "default": "CONSUME_ON_PAID_NO_RESTORE",
+          "description": "Có hoàn lại lượt dùng và hạn mức nếu khoản thưởng đơn trước bị thu hồi hết hay không.",
+          "vi_group": "Giới hạn & Hoàn hủy",
+          "vi_label": "Hoàn lượt khi thu hồi thưởng"
+        }
+      },
+      "title": "CapAndLifecyclePolicy",
+      "type": "object"
+    },
+    "ClauseCoverageItem": {
+      "additionalProperties": false,
+      "description": "Metadata mapping a natural-language T&C clause to the 3-Color Coverage Map.",
+      "properties": {
+        "clause_id": {
+          "description": "Định danh duy nhất của mệnh đề (c1, c2...).",
+          "title": "Clause Id",
+          "type": "string"
+        },
+        "char_start": {
+          "description": "Vị trí ký tự bắt đầu (NFC).",
+          "minimum": 0,
+          "title": "Char Start",
+          "type": "integer"
+        },
+        "char_end": {
+          "description": "Vị trí ký tự kết thúc (NFC).",
+          "minimum": 0,
+          "title": "Char End",
+          "type": "integer"
+        },
+        "utf16_start": {
+          "default": 0,
+          "description": "Vị trí UTF-16 bắt đầu cho JavaScript String.slice() (an toàn với emoji).",
+          "minimum": 0,
+          "title": "Utf16 Start",
+          "type": "integer"
+        },
+        "utf16_end": {
+          "default": 0,
+          "description": "Vị trí UTF-16 kết thúc cho JavaScript String.slice() (an toàn với emoji).",
+          "minimum": 0,
+          "title": "Utf16 End",
+          "type": "integer"
+        },
+        "text": {
+          "description": "Nguyên văn mệnh đề tiếng Việt.",
+          "title": "Text",
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/CoverageTier",
+          "description": " Phân tầng màu: FORMALIZED / AMBIGUOUS / UNMODELED."
+        },
+        "mapped_paths": {
+          "description": "Danh sách đường dẫn thuộc tính trong CampaignSpec tương ứng.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Mapped Paths",
+          "type": "array"
+        },
+        "formal_summary": {
+          "default": "",
+          "description": "Biểu thức tóm tắt toán học hiển thị khi di chuột vào mệnh đề xanh.",
+          "title": "Formal Summary",
+          "type": "string"
+        },
+        "warning_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cảnh báo tích hợp ngoài cho mệnh đề màu cam (UNMODELED) hoặc câu hỏi mơ hồ.",
+          "title": "Warning Note"
+        }
+      },
+      "required": [
+        "clause_id",
+        "char_start",
+        "char_end",
+        "text",
+        "tier"
+      ],
+      "title": "ClauseCoverageItem",
+      "type": "object"
+    },
+    "ClawbackPolicy": {
+      "description": "Post-settlement reward adjustment when an order is fully or partially refunded.\n\n- NONE_KEEP_ALL: No clawback even on full/partial refund (severe promo exploit).\n- CLAWBACK_FULL_REFUND_ONLY: Full refund revokes reward to 0, but partial refund\n  keeps 100% of initial reward (classic partial-return voucher exploit).\n- FULL_CLAWBACK_ANY_REFUND: Any full or partial refund revokes 100% of reward to 0.\n- RECOMPUTE_ON_REMAINING: Full refund -> 0; partial refund recomputes threshold and\n  reward formula on remaining order value (`basis - refund_amount`).",
+      "enum": [
+        "NONE_KEEP_ALL",
+        "CLAWBACK_FULL_REFUND_ONLY",
+        "FULL_CLAWBACK_ANY_REFUND",
+        "RECOMPUTE_ON_REMAINING"
+      ],
+      "title": "ClawbackPolicy",
+      "type": "string"
+    },
+    "ComparisonOp": {
+      "description": "Threshold comparison operator (`>=` vs `>`).",
+      "enum": [
+        "GTE",
+        "GT"
+      ],
+      "title": "ComparisonOp",
+      "type": "string"
+    },
+    "CoverageTier": {
+      "description": "3-color semantic coverage classification for natural-language T&C clauses.",
+      "enum": [
+        "FORMALIZED",
+        "AMBIGUOUS",
+        "UNMODELED"
+      ],
+      "title": "CoverageTier",
+      "type": "string"
+    },
+    "EligibilityRule": {
+      "additionalProperties": false,
+      "description": "Customer, transaction, sequence, and time-window eligibility conditions.",
+      "properties": {
+        "require_new_user": {
+          "default": false,
+          "description": "Chỉ áp dụng cho khách hàng mới.",
+          "title": "Require New User",
+          "type": "boolean",
+          "vi_group": "Điều kiện khách hàng",
+          "vi_label": "Yêu cầu khách hàng mới"
+        },
+        "require_kyc": {
+          "default": false,
+          "description": "Yêu cầu tài khoản đã xác thực eKYC.",
+          "title": "Require Kyc",
+          "type": "boolean",
+          "vi_group": "Điều kiện khách hàng",
+          "vi_label": "Bắt buộc đã eKYC"
+        },
+        "allowed_linked_bank_statuses": {
+          "description": "Các trạng thái liên kết ngân hàng được chấp nhận.",
+          "items": {
+            "$ref": "#/$defs/LinkedBankStatus"
+          },
+          "minItems": 1,
+          "title": "Allowed Linked Bank Statuses",
+          "type": "array",
+          "vi_group": "Điều kiện khách hàng",
+          "vi_label": "Trạng thái liên kết NH hợp lệ"
+        },
+        "allowed_segments": {
+          "description": "Phân khúc khách hàng được tham gia (ALL = không giới hạn phân khúc).",
+          "items": {
+            "$ref": "#/$defs/UserSegment"
+          },
+          "minItems": 1,
+          "title": "Allowed Segments",
+          "type": "array",
+          "vi_group": "Điều kiện khách hàng",
+          "vi_label": "Phân khúc hợp lệ"
+        },
+        "order_sequence_mode": {
+          "$ref": "#/$defs/OrderSequenceMode",
+          "default": "ALL_QUALIFYING",
+          "description": "Quy tắc xét thứ tự đơn hàng trong lịch sử khách hàng.",
+          "vi_group": "Thứ tự & Ngưỡng",
+          "vi_label": "Quy tắc thứ tự đơn hàng"
+        },
+        "exact_nth_order": {
+          "default": 1,
+          "description": "Số thứ tự đơn cụ thể khi dùng EXACT_NTH_SUCCESSFUL_TX.",
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Exact Nth Order",
+          "type": "integer",
+          "vi_group": "Thứ tự & Ngưỡng",
+          "vi_label": "Đơn thành công thứ N"
+        },
+        "min_amount": {
+          "default": 0,
+          "description": "Giá trị giao dịch tối thiểu để hưởng ưu đãi (VNĐ).",
+          "maximum": 100000000,
+          "minimum": 0,
+          "title": "Min Amount",
+          "type": "integer",
+          "vi_group": "Thứ tự & Ngưỡng",
+          "vi_label": "Ngưỡng tiền tối thiểu (VNĐ)"
+        },
+        "threshold_op": {
+          "$ref": "#/$defs/ComparisonOp",
+          "default": "GTE",
+          "description": "Toán tử so sánh ngưỡng tiền (`GTE`: từ X trở lên, `GT`: trên X).",
+          "vi_group": "Thứ tự & Ngưỡng",
+          "vi_label": "Kiểu so sánh ngưỡng (>= hay >)"
+        },
+        "threshold_basis": {
+          "$ref": "#/$defs/AmountBasis",
+          "default": "NET_EXCL_SHIPPING",
+          "description": "Cơ sở tiền dùng để xét ngưỡng tối thiểu.",
+          "vi_group": "Thứ tự & Ngưỡng",
+          "vi_label": "Tính ngưỡng dựa trên"
+        },
+        "allowed_categories": {
+          "description": "Danh sách danh mục dịch vụ được phép hưởng ưu đãi.",
+          "items": {
+            "$ref": "#/$defs/TxCategory"
+          },
+          "minItems": 1,
+          "title": "Allowed Categories",
+          "type": "array",
+          "vi_group": "Phạm vi giao dịch",
+          "vi_label": "Danh mục được áp dụng"
+        },
+        "allowed_payment_sources": {
+          "description": "Danh sách nguồn tiền thanh toán được áp dụng.",
+          "items": {
+            "$ref": "#/$defs/PaymentSource"
+          },
+          "minItems": 1,
+          "title": "Allowed Payment Sources",
+          "type": "array",
+          "vi_group": "Phạm vi giao dịch",
+          "vi_label": "Nguồn tiền hợp lệ"
+        },
+        "require_partner_whitelist": {
+          "default": false,
+          "description": "Chỉ áp dụng tại cửa hàng / đối tác nằm trong danh sách chỉ định.",
+          "title": "Require Partner Whitelist",
+          "type": "boolean",
+          "vi_group": "Phạm vi giao dịch",
+          "vi_label": "Chỉ đối tác chỉ định"
+        },
+        "allow_stacking_other_promos": {
+          "default": true,
+          "description": "Cho phép áp dụng đồng thời với chương trình khuyến mãi khác.",
+          "title": "Allow Stacking Other Promos",
+          "type": "boolean",
+          "vi_group": "Phạm vi giao dịch",
+          "vi_label": "Cho phép gộp ưu đãi khác"
+        },
+        "time_reference_mode": {
+          "$ref": "#/$defs/TimeReferenceMode",
+          "default": "PAID_TIME",
+          "description": "Mốc thời gian dùng để xét hạn chiến dịch và khung giờ.",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Mốc thời gian ghi nhận"
+        },
+        "start_day": {
+          "default": 0,
+          "description": "Ngày bắt đầu hiệu lực chiến dịch.",
+          "maximum": 30,
+          "minimum": 0,
+          "title": "Start Day",
+          "type": "integer",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Từ ngày (0..30)"
+        },
+        "end_day": {
+          "default": 30,
+          "description": "Ngày kết thúc chiến dịch.",
+          "maximum": 30,
+          "minimum": 0,
+          "title": "End Day",
+          "type": "integer",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Đến ngày (0..30)"
+        },
+        "end_day_inclusive": {
+          "default": true,
+          "description": "Nếu True: tính đến hết 23:59 của end_day; nếu False: kết thúc lúc 00:00 đầu ngày end_day.",
+          "title": "End Day Inclusive",
+          "type": "boolean",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Bao gồm trọn ngày kết thúc"
+        },
+        "daily_window_start_minute": {
+          "default": 0,
+          "description": "Phút bắt đầu khung giờ ưu đãi mỗi ngày (ví dụ 720 = 12:00).",
+          "maximum": 1439,
+          "minimum": 0,
+          "title": "Daily Window Start Minute",
+          "type": "integer",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Giờ bắt đầu trong ngày (phút)"
+        },
+        "daily_window_end_minute": {
+          "default": 1439,
+          "description": "Phút kết thúc khung giờ ưu đãi mỗi ngày (ví dụ 780 = 13:00).",
+          "maximum": 1439,
+          "minimum": 0,
+          "title": "Daily Window End Minute",
+          "type": "integer",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Giờ kết thúc trong ngày (phút)"
+        },
+        "end_minute_inclusive": {
+          "default": true,
+          "description": "Phút kết thúc khung giờ có được tính hợp lệ hay không.",
+          "title": "End Minute Inclusive",
+          "type": "boolean",
+          "vi_group": "Khung thời gian",
+          "vi_label": "Tính cả phút kết thúc"
+        }
+      },
+      "title": "EligibilityRule",
+      "type": "object"
+    },
+    "LinkedBankStatus": {
+      "description": "Customer bank-account linkage state.",
+      "enum": [
+        "NONE",
+        "LINKED_EXISTING",
+        "LINKED_FIRST_TIME"
+      ],
+      "title": "LinkedBankStatus",
+      "type": "string"
+    },
+    "MonetaryCapBehavior": {
+      "description": "Behavior when a transaction's reward exceeds remaining per-user monetary budget.",
+      "enum": [
+        "CLIP",
+        "REJECT_IF_EXCEEDS"
+      ],
+      "title": "MonetaryCapBehavior",
+      "type": "string"
+    },
+    "OrderSequenceMode": {
+      "description": "How 'first order' or order sequence eligibility is evaluated over user history.\n\n- ALL_QUALIFYING: Every qualifying order is eligible (subject to usage/budget caps).\n- FIRST_QUALIFYING: The first order that satisfies all eligibility conditions wins;\n  earlier non-qualifying orders do NOT burn eligibility.\n- FIRST_SUCCESSFUL_TX: Only the user's very first paid (`status != CANCELLED`) order\n  is inspected. If it fails threshold/category/etc., all subsequent orders earn 0 VND.\n- FIRST_ATTEMPTED_TX: Only `tx_index == 1` (including `CANCELLED` orders!) is\n  inspected; cancelling order #1 permanently burns new-order eligibility.\n- EXACT_NTH_SUCCESSFUL_TX: Only the exact N-th paid (`status != CANCELLED`) order\n  in history is eligible.",
+      "enum": [
+        "ALL_QUALIFYING",
+        "FIRST_QUALIFYING",
+        "FIRST_SUCCESSFUL_TX",
+        "FIRST_ATTEMPTED_TX",
+        "EXACT_NTH_SUCCESSFUL_TX"
+      ],
+      "title": "OrderSequenceMode",
+      "type": "string"
+    },
+    "PaymentSource": {
+      "description": "Funding instrument used at checkout.",
+      "enum": [
+        "MOMO_WALLET",
+        "POSTPAID_WALLET",
+        "LINKED_BANK",
+        "CREDIT_CARD"
+      ],
+      "title": "PaymentSource",
+      "type": "string"
+    },
+    "QuotaConsumptionMode": {
+      "description": "Whether usage/monetary caps are restored if a transaction's reward is clawed back.",
+      "enum": [
+        "CONSUME_ON_PAID_NO_RESTORE",
+        "RESTORE_ON_FULL_CLAWBACK"
+      ],
+      "title": "QuotaConsumptionMode",
+      "type": "string"
+    },
+    "RewardFormula": {
+      "additionalProperties": false,
+      "description": "Dimension 6: Single-transaction reward calculation formula.",
+      "properties": {
+        "reward_type": {
+          "$ref": "#/$defs/RewardType",
+          "default": "FIXED",
+          "description": "Kiểu công thức tính tiền hoàn / giảm giá.",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Loại công thức thưởng"
+        },
+        "fixed_amount": {
+          "default": 20000,
+          "description": "Số tiền hoàn cố định mỗi giao dịch đạt chuẩn (VNĐ).",
+          "maximum": 50000000,
+          "minimum": 0,
+          "title": "Fixed Amount",
+          "type": "integer",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Số tiền thưởng cố định (VNĐ)"
+        },
+        "rate_bps": {
+          "default": 0,
+          "description": "Tỷ lệ hoàn tiền theo basis points (ví dụ 500 = 5%, 1000 = 10%).",
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Rate Bps",
+          "type": "integer",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Tỷ lệ % (bps, 100 = 1%)"
+        },
+        "reward_basis": {
+          "$ref": "#/$defs/AmountBasis",
+          "default": "NET_EXCL_SHIPPING",
+          "description": "Cơ sở tiền dùng để nhân phần trăm hoặc xét bậc thưởng.",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Cơ sở tính % / bậc thưởng"
+        },
+        "rounding_mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "default": "FLOOR",
+          "description": "Quy tắc làm tròn tiền lẻ VNĐ khi nhân phần trăm.",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Quy tắc làm tròn VNĐ"
+        },
+        "per_tx_cap": {
+          "anyOf": [
+            {
+              "maximum": 50000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Số tiền thưởng tối đa cho 1 giao dịch (VNĐ, None = không giới hạn).",
+          "title": "Per Tx Cap",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Trần thưởng mỗi đơn (VNĐ)"
+        },
+        "cap_at_net_paid": {
+          "default": false,
+          "description": "Giới hạn tiền hoàn không vượt quá số tiền hàng khách thực trả.",
+          "title": "Cap At Net Paid",
+          "type": "boolean",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Không vượt quá tiền thực trả"
+        },
+        "tiers": {
+          "description": "Danh sách bậc thưởng tăng dần khi `reward_type == TIERED`.",
+          "items": {
+            "$ref": "#/$defs/TierBracket"
+          },
+          "maxItems": 6,
+          "title": "Tiers",
+          "type": "array",
+          "vi_group": "Công thức thưởng",
+          "vi_label": "Các bậc thưởng lũy tiến"
+        }
+      },
+      "title": "RewardFormula",
+      "type": "object"
+    },
+    "RewardType": {
+      "description": "Formula structure for single-transaction payout.",
+      "enum": [
+        "FIXED",
+        "PERCENTAGE",
+        "TIERED"
+      ],
+      "title": "RewardType",
+      "type": "string"
+    },
+    "RoundingMode": {
+      "description": "Integer VND rounding rule for percentage payouts (`rate_bps / 10_000`).",
+      "enum": [
+        "FLOOR",
+        "ROUND_HALF_UP",
+        "FLOOR_THOUSAND"
+      ],
+      "title": "RoundingMode",
+      "type": "string"
+    },
+    "TierBracket": {
+      "additionalProperties": false,
+      "description": "Single slab in a progressive/tiered cashback schedule.",
+      "properties": {
+        "min_amount": {
+          "description": "Mức ngưỡng bắt đầu của bậc thưởng (VNĐ).",
+          "maximum": 100000000,
+          "minimum": 0,
+          "title": "Min Amount",
+          "type": "integer"
+        },
+        "threshold_op": {
+          "$ref": "#/$defs/ComparisonOp",
+          "default": "GTE",
+          "description": "Toán tử so sánh ngưỡng bậc (`GTE` hoặc `GT`)."
+        },
+        "tier_reward_type": {
+          "default": "FIXED",
+          "description": "Bậc thưởng trả số tiền cố định hay theo phần trăm.",
+          "enum": [
+            "FIXED",
+            "PERCENTAGE"
+          ],
+          "title": "Tier Reward Type",
+          "type": "string"
+        },
+        "fixed_amount": {
+          "default": 0,
+          "description": "Số tiền thưởng cố định của bậc (VNĐ).",
+          "maximum": 50000000,
+          "minimum": 0,
+          "title": "Fixed Amount",
+          "type": "integer"
+        },
+        "rate_bps": {
+          "default": 0,
+          "description": "Tỷ lệ thưởng của bậc tính bằng basis points (100 bps = 1%).",
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Rate Bps",
+          "type": "integer"
+        },
+        "tier_cap": {
+          "anyOf": [
+            {
+              "maximum": 50000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Trần thưởng tối đa riêng của bậc này (nếu có).",
+          "title": "Tier Cap"
+        }
+      },
+      "required": [
+        "min_amount"
+      ],
+      "title": "TierBracket",
+      "type": "object"
+    },
+    "TimeReferenceMode": {
+      "description": "Timestamp used to evaluate campaign day/hour window and daily cap.",
+      "enum": [
+        "CREATED_TIME",
+        "PAID_TIME"
+      ],
+      "title": "TimeReferenceMode",
+      "type": "string"
+    },
+    "TxCategory": {
+      "description": "Payment service / merchant category code (MCC group).",
+      "enum": [
+        "ECOMMERCE",
+        "FNB",
+        "SUPERMARKET",
+        "MOVIE",
+        "BILL_ELECTRIC",
+        "BILL_WATER",
+        "TELECOM_TOPUP",
+        "P2P_TRANSFER"
+      ],
+      "title": "TxCategory",
+      "type": "string"
+    },
+    "UserSegment": {
+      "description": "Concrete customer segment classification (no ambiguous wildcard value).",
+      "enum": [
+        "STANDARD",
+        "VIP",
+        "STUDENT",
+        "MERCHANT_PARTNER"
+      ],
+      "title": "UserSegment",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Complete formal specification (`PromoIR`) of a promotion or cashback policy.",
+  "properties": {
+    "campaign_id": {
+      "default": "camp-default",
+      "description": "Mã định danh chiến dịch.",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Campaign Id",
+      "type": "string"
+    },
+    "campaign_name": {
+      "default": "Chiến dịch hoàn tiền",
+      "description": "Tên chương trình khuyến mãi.",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Campaign Name",
+      "type": "string"
+    },
+    "source_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Nguyên văn thể lệ tiếng Việt (nếu biên dịch từ ngôn ngữ tự nhiên).",
+      "title": "Source Text"
+    },
+    "eligibility": {
+      "$ref": "#/$defs/EligibilityRule"
+    },
+    "reward": {
+      "$ref": "#/$defs/RewardFormula"
+    },
+    "caps_and_lifecycle": {
+      "$ref": "#/$defs/CapAndLifecyclePolicy"
+    },
+    "clause_coverage": {
+      "description": "Bản đồ phủ ngữ nghĩa 3 màu (khi biên dịch từ văn bản).",
+      "items": {
+        "$ref": "#/$defs/ClauseCoverageItem"
+      },
+      "title": "Clause Coverage",
+      "type": "array"
+    },
+    "unmodeled_clauses": {
+      "description": "Các điều khoản mở nằm ngoài phạm vi cấu hình toán học.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Unmodeled Clauses",
+      "type": "array"
+    }
+  },
+  "title": "CampaignSpec",
+  "type": "object"
+}
