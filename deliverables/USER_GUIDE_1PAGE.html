@@ -4,7 +4,7 @@
 </style></head><body><main class="sheet">
 <div class="kicker"><span>GIỮ LỜI 2.0</span><span>MoMo Tech Contest 2026 · vip5trebro</span></div><h1>Kiểm tra thể lệ trước khi phát hành</h1>
 <p>Dành cho Ops và QA. So sánh số tiền khách được hứa với số tiền cấu hình thực sự trả trên cùng một lịch sử giao dịch.</p>
-<div class="access"><h3>Bản xem trước chạy cục bộ</h3><p>Từ thư mục dự án, chạy <code>docker compose up --build</code>, rồi mở <a href="http://localhost:3000/">http://localhost:3000/</a> trên máy chạy ứng dụng. Phiên bản này chưa có đường dẫn trải nghiệm công khai đã xác minh.</p></div>
+<div class="access"><h3>Trải nghiệm trực tiếp trên Web (Live)</h3><p>Mở <a href="https://giu-loi-web.onrender.com/">https://giu-loi-web.onrender.com/</a> (tài liệu OpenAPI: <a href="https://giu-loi-web.onrender.com/scalar">/scalar</a> · API sức khỏe: <a href="https://giu-loi-api.onrender.com/api/v1/health">/api/v1/health</a>). Do chạy gói Render Free, lần mở đầu sau khi ngủ có thể chờ ~50 giây. Hoặc chạy cục bộ bằng <code>docker compose up --build</code> tại <code>http://localhost:3000/</code>.</p></div>
 <h2>Thử một ca trong hai phút</h2>
 <div class="step"><b>01</b><div><h3>Mở kịch bản S09</h3><p>Trang mở sẵn mẫu. Bấm <b>Xem 2 hóa đơn &amp; vá lỗi</b>. Hai giao dịch của một khách cho tổng tiền hoàn theo thể lệ 0đ và theo cấu hình 20.000đ. Giá trị đơn cụ thể có thể thay đổi giữa các lượt giải.</p></div></div>
 <div class="step"><b>02</b><div><h3>Lưu hóa đơn và đối chiếu bản vá</h3><p>Bấm <b>Lưu thành Bài Test Hồi Quy</b>. Kiểm tra trường cấu hình được đề xuất, bấm <b>Áp dụng Bản vá Cấu hình &amp; Chạy lại</b>, rồi <b>Kiểm tra trước khi phát hành</b>. Xem số ca hồi quy đã đạt.</p></div></div>
@@ -12,4 +12,4 @@
 <div class="step"><b>04</b><div><h3>Thử ngôn ngữ viết tắt</h3><p>Bấm <b>Thử câu gõ nhanh không dấu (AI Live)</b>. Đọc tên nguồn thực tế và thời gian trả lời. So sánh ngưỡng 145.000đ, giảm 12%, trần 22.000đ và giới hạn một lượt mỗi khách.</p></div></div>
 <h2>Đọc quyết định</h2>
 <div class="states"><article><h3>PASS</h3><p>Khớp trong phạm vi lịch sử đã kiểm tra. Các ca hồi quy đã lưu đều đạt.</p></article><article><h3>REVIEW_REQUIRED</h3><p>Cần người duyệt chốt cách hiểu, xem điều kiện ngoài mô hình hoặc bổ sung phạm vi kiểm tra.</p></article><article><h3>BLOCK_RELEASE</h3><p>Số tiền bị lệch hoặc ca hồi quy trượt. Mở hóa đơn và sửa trước khi phát hành.</p></article></div>
-<footer><span>Bản xem trước cục bộ · Chưa có QR triển khai công khai</span><span>Đội TD26-532S6S</span></footer></main></body></html>
+<footer><span>Live Demo: https://giu-loi-web.onrender.com/ · Backend: https://giu-loi-api.onrender.com/</span><span>Đội TD26-532S6S</span></footer></main></body></html>
