@@ -1,15 +1,22 @@
-"""Reproducible Scientific Benchmark Runner for `GiữLời-Bench 200` (`P5.2`).
+"""Reproducible Scientific Benchmark Runner for `GiữLời-Bench 200` (v2 — Honest Baselines).
 
-Compares 3 verification paradigms end-to-end on the 200-case benchmark:
-1. `Baseline-QA-HappyPath`: Traditional manual/scripted QA testing 3 standard happy-path
-   carts (`100k`, `250k`, `600k` single `SUCCESS` orders).
-2. `Baseline-SinglePass-Heuristic` (or `--live-llm` Direct LLM Prompt without Z3):
-   Checks surface numbers/keywords directly from text vs JSON without formal state-space
-   bounded model checking.
-3. `Giữ Lời 2.0 (Neuro-Symbolic Compiler + Z3 Optimize + Python Oracle)`:
+Compares 4 verification paradigms end-to-end on the 200/200 unique benchmark:
+1. `Baseline-1 (Happy-Path QA — 3 giỏ hàng đơn lẻ)`:
+   3 single `SUCCESS` carts (`100k`, `250k`, `600k`) at `day=0`, `12:30`.
+2. `Baseline-2 (Scripted Boundary & Refund QA — 12 kịch bản biên/hoàn đơn tĩnh)`:
+   Realistic pre-release QA checklist covering `min_amount`, `min_amount - 1`, shop discount,
+   cancelled-first-order, partial refund, full-refund retry, excluded categories/sources,
+   last campaign day, high-value cap test, and 2-order sequence — without Z3 state search.
+3. `Baseline-3 (Fair Surface Lexical Diff — So khớp số liệu bề mặt không có Z3)`:
+   Unbiased surface extraction comparing headline numbers, caps, and explicit exclusions
+   without artificial false-positive sabotage.
+4. `Giữ Lời 2.0 (Offline Grammar + Z3 Optimize + Python Oracle)`:
    Compiles raw `promise_text_vi` from scratch (never peeking at ground-truth spec!),
    runs `Z3 Optimize` + `ReferenceInterpreter` on the 170 equivalence/bug cases, and runs
-   `SolverBackedAmbiguityDetector` on the 30 ambiguity cases.
+   `SolverBackedAmbiguityDetector` on the 30 positive + 60 negative ambiguity cases.
+5. Optional `--live-llm --llm-sample N`:
+   Runs a genuine Direct-LLM (without Z3) comparison via `FailoverStructuredLLMClient` on a
+   stratified subset when an active Gemini/OpenAI API key with quota is configured.
 
 Outputs reproducible, 100% genuine measured metrics to `benchmarks/BENCHMARK_REPORT.md`
 and `benchmarks/data/eval_metrics.json`.
@@ -17,22 +24,42 @@ and `benchmarks/data/eval_metrics.json`.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import time
 from pathlib import Path
+from typing import Literal
 
 from app.engine.interpreter import evaluate_campaign
 from app.engine.synthesizer import verify_equivalence
 from app.llm.ambiguity import detect_ambiguities
 from app.llm.compiler import compile_deterministic_vi, extract_all_vnd_amounts
-from app.schema.promo_ir import CampaignSpec, CustomerProfile, TxEvent
+from app.schema.promo_ir import (
+    ALL_CATEGORIES,
+    ALL_PAYMENT_SOURCES,
+    CampaignSpec,
+    CustomerProfile,
+    PaymentSource,
+    TxCategory,
+    TxEvent,
+    TxStatus,
+)
+from pydantic import BaseModel
 
 
-def _baseline_happy_path_qa_detects_bug(
-    gt_promise_spec: CampaignSpec, config_spec: CampaignSpec
-) -> bool:
-    """Traditional QA: runs 3 standard happy-path single orders and checks if payout differs."""
+def _semantic_fingerprint(spec: CampaignSpec) -> str:
+    data = spec.model_dump(mode="json")
+    data.pop("campaign_id", None)
+    data.pop("campaign_name", None)
+    data.pop("source_text", None)
+    data.pop("clause_coverage", None)
+    data.pop("unmodeled_clauses", None)
+    return json.dumps(data, sort_keys=True, ensure_ascii=False)
+
+
+def _baseline_happy_path_qa(gt_promise_spec: CampaignSpec, config_spec: CampaignSpec) -> bool:
+    """Baseline 1: Traditional Happy-Path QA (3 standard single orders)."""
     customer = CustomerProfile()
     for amt in (100_000, 250_000, 600_000):
         tx = [TxEvent(tx_index=1, created_day=0, created_minute=750, gross_amount=amt)]
@@ -43,47 +70,364 @@ def _baseline_happy_path_qa_detects_bug(
     return False
 
 
-def _baseline_surface_heuristic_detects_bug(
+def _baseline_scripted_qa_12_cases(
+    gt_promise_spec: CampaignSpec, config_spec: CampaignSpec
+) -> bool:
+    """Baseline 2: Realistic 12-case Scripted Boundary & Refund QA suite (no Z3 search).
+
+    Uses a realistic QA checklist with fixed template carts (picking the first allowed
+    category/source of `config_spec` where relevant, plus fixed edge probes for boundary,
+    discount, partial/full refund, telecom/P2P, credit card, day boundary, and 2-order flow).
+    """
+    min_a = max(10_000, config_spec.eligibility.min_amount)
+    cat = (
+        config_spec.eligibility.allowed_categories[0]
+        if config_spec.eligibility.allowed_categories
+        else TxCategory.ECOMMERCE
+    )
+    src = (
+        config_spec.eligibility.allowed_payment_sources[0]
+        if config_spec.eligibility.allowed_payment_sources
+        else PaymentSource.MOMO_WALLET
+    )
+    mid_min = min(
+        1439,
+        (
+            config_spec.eligibility.daily_window_start_minute
+            + config_spec.eligibility.daily_window_end_minute
+        )
+        // 2,
+    )
+    cust_default = CustomerProfile(is_new_user=True, kyc_verified=True)
+    cust_no_kyc = CustomerProfile(is_new_user=True, kyc_verified=False)
+
+    suites: list[tuple[CustomerProfile, list[TxEvent]]] = [
+        # 1. Exact min_amount boundary
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a,
+                    category=cat,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 2. Below min_amount by 1 VND
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=max(1, min_a - 1),
+                    category=cat,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 3. Shop discount pushing net below min_amount (gross >= min_a, net < min_a)
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 10_000,
+                    other_discount=20_000,
+                    category=cat,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 4. High-value 5M order (catches uncapped percentage)
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=5_000_000,
+                    category=cat,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 5. Cancelled first order then qualifying order
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a,
+                    category=cat,
+                    payment_source=src,
+                    status=TxStatus.CANCELLED,
+                ),
+                TxEvent(
+                    tx_index=2,
+                    created_minute=mid_min + 5,
+                    gross_amount=min_a + 50_000,
+                    category=cat,
+                    payment_source=src,
+                    status=TxStatus.SUCCESS,
+                ),
+            ],
+        ),
+        # 6. Partial refund (50% returned)
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 50_000,
+                    category=cat,
+                    payment_source=src,
+                    status=TxStatus.REFUNDED_PARTIAL,
+                    refund_amount=(min_a + 50_000) // 2,
+                )
+            ],
+        ),
+        # 7. Full refund followed by second order
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 20_000,
+                    category=cat,
+                    payment_source=src,
+                    status=TxStatus.REFUNDED_FULL,
+                    refund_amount=min_a + 20_000,
+                ),
+                TxEvent(
+                    tx_index=2,
+                    created_minute=mid_min + 10,
+                    gross_amount=min_a + 20_000,
+                    category=cat,
+                    payment_source=src,
+                    status=TxStatus.SUCCESS,
+                ),
+            ],
+        ),
+        # 8. Telecom topup exclusion probe
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 20_000,
+                    category=TxCategory.TELECOM_TOPUP,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 9. Credit card exclusion probe
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 20_000,
+                    category=cat,
+                    payment_source=PaymentSource.CREDIT_CARD,
+                )
+            ],
+        ),
+        # 10. Two qualifying orders across 2 days (catches campaign cap & clip/reject)
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_day=0,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 50_000,
+                    category=cat,
+                    payment_source=src,
+                ),
+                TxEvent(
+                    tx_index=2,
+                    created_day=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 50_000,
+                    category=cat,
+                    payment_source=src,
+                ),
+            ],
+        ),
+        # 11. End-day boundary check
+        (
+            cust_default,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_day=config_spec.eligibility.end_day,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 20_000,
+                    category=cat,
+                    payment_source=src,
+                )
+            ],
+        ),
+        # 12. Non-KYC user + other promo active
+        (
+            cust_no_kyc,
+            [
+                TxEvent(
+                    tx_index=1,
+                    created_minute=mid_min,
+                    gross_amount=min_a + 20_000,
+                    category=cat,
+                    payment_source=src,
+                    has_other_promo=True,
+                )
+            ],
+        ),
+    ]
+
+    for customer, txs in suites:
+        p_out = evaluate_campaign(gt_promise_spec, customer, txs).total_final_reward
+        c_out = evaluate_campaign(config_spec, customer, txs).total_final_reward
+        if p_out != c_out:
+            return True
+    return False
+
+
+def _baseline_surface_lexical_diff(
     promise_text: str, config_spec: CampaignSpec
 ) -> tuple[bool, int]:
-    """Surface lexical/numeric checker without Z3 multi-transaction state solving.
+    """Baseline 3: Fair surface lexical/numeric checker without Z3 state solving.
 
-    Returns `(predicted_bug, guessed_delta_vnd)`. Represents shallow text-vs-JSON diffing
-    that catches missing numbers/caps, misses stateful multi-order bugs, and triggers
-    false positives when equivalent specs are written differently.
+    Catches explicit numeric/cap/exclusion omissions on the surface without artificial
+    false-positive hacks; naturally misses deeper stateful/multi-tx/boundary semantics.
     """
+    low = promise_text.lower()
     amounts = set(extract_all_vnd_amounts(promise_text))
     cfg_min = config_spec.eligibility.min_amount
     cfg_fixed = config_spec.reward.fixed_amount
     cfg_cap = config_spec.reward.per_tx_cap
 
-    # False positive on equivalent reformulations: e.g. text says "đơn đầu tiên" while
-    # config uses `ALL_QUALIFYING` + `max_uses_campaign = 1`!
-    if (
-        "đầu tiên" in promise_text.lower()
-        and config_spec.eligibility.order_sequence_mode.value == "ALL_QUALIFYING"
-    ):
-        return True, cfg_fixed
-
     if cfg_min > 0 and cfg_min not in amounts:
         return True, cfg_fixed
-    if "tối đa" in promise_text.lower() and "%" in promise_text and cfg_cap is None:
+    if "tối đa" in low and "%" in promise_text and cfg_cap is None:
         return True, 50_000
-    if re.search(r"không\s+áp\s+dụng", promise_text.lower()) and len(
-        config_spec.eligibility.allowed_categories
-    ) == 8:
+    if (
+        re.search(r"không\s+áp\s+dụng\s+(?:cho\s+)?(?:nạp|chuyển|hóa đơn)", low)
+        and len(config_spec.eligibility.allowed_categories) == len(ALL_CATEGORIES)
+    ):
+        return True, cfg_fixed
+    if (
+        re.search(r"không\s+áp\s+dụng\s+thanh\s+toán\s+qua", low)
+        and len(config_spec.eligibility.allowed_payment_sources) == len(ALL_PAYMENT_SOURCES)
+    ):
+        return True, cfg_fixed
+    if (
+        re.search(r"duy\s+nhất\s+0?1\s+lần", low)
+        and config_spec.caps_and_lifecycle.max_uses_campaign != 1
+    ):
+        return True, cfg_fixed
+    if "xác thực ekyc" in low and not config_spec.eligibility.require_kyc:
+        return True, cfg_fixed
+    if "không áp dụng đồng thời" in low and config_spec.eligibility.allow_stacking_other_promos:
         return True, cfg_fixed
     return False, 0
+
+
+class _DirectLLMVerdict(BaseModel):
+    verdict: Literal["EQUIVALENT", "MISMATCH"]
+    reason_vi: str
+
+
+def _run_optional_live_llm_eval(
+    equiv_and_bug_rows: list[dict[str, object]], sample_size: int
+) -> dict[str, object]:
+    """Run a genuine Direct-LLM (no Z3) comparison on a stratified sample when `--live-llm` is set."""
+    from app.llm.providers import FailoverStructuredLLMClient, LLMProviderError
+
+    client = FailoverStructuredLLMClient()
+    if not client.has_live_provider:
+        return {
+            "enabled": True,
+            "status": "SKIPPED_NO_API_KEY",
+            "detail": "Không tìm thấy GEMINI_API_KEY hoặc OPENAI_API_KEY trong môi trường.",
+        }
+
+    eq_rows = [r for r in equiv_and_bug_rows if r["split"] == "EQUIVALENT"]
+    bp_rows = [r for r in equiv_and_bug_rows if r["split"] == "BROKEN_PROMISE"]
+    ex_rows = [r for r in equiv_and_bug_rows if r["split"] == "PROMO_EXPLOIT"]
+    per_bucket = max(1, sample_size // 3)
+    sample = eq_rows[:per_bucket] + bp_rows[:per_bucket] + ex_rows[:per_bucket]
+
+    tp = fp = fn = tn = 0
+    latencies_ms: list[float] = []
+    errors = 0
+    first_error = ""
+
+    sys_prompt = (
+        "Bạn là chuyên gia kiểm thử khuyến mãi Fintech. So sánh thể lệ tiếng Việt và JSON cấu hình. "
+        "Trả về verdict='MISMATCH' nếu tồn tại bất kỳ chuỗi 1..3 giao dịch nào làm tiền thưởng thực nhận "
+        "của JSON khác với thể lệ tiếng Việt; ngược lại trả về verdict='EQUIVALENT'."
+    )
+
+    for r in sample:
+        is_actual_bug = not bool(r["expected_is_equivalent"])
+        user_prompt = (
+            f"THỂ LỆ TIẾNG VIỆT:\n{r['promise_text_vi']}\n\n"
+            f"CẤU HÌNH JSON:\n{json.dumps(r['config_spec'], ensure_ascii=False)}"
+        )
+        t0 = time.perf_counter_ns()
+        try:
+            verdict_obj, _ = client.generate_structured(
+                response_model=_DirectLLMVerdict,
+                system_prompt=sys_prompt,
+                user_prompt=user_prompt,
+            )
+            latencies_ms.append((time.perf_counter_ns() - t0) / 1_000_000.0)
+            pred_bug = verdict_obj.verdict == "MISMATCH"
+            if is_actual_bug and pred_bug:
+                tp += 1
+            elif not is_actual_bug and pred_bug:
+                fp += 1
+            elif is_actual_bug and not pred_bug:
+                fn += 1
+            else:
+                tn += 1
+        except LLMProviderError as exc:
+            errors += 1
+            if not first_error:
+                first_error = str(exc)[:240]
+            if errors >= 3 and len(latencies_ms) == 0:
+                return {
+                    "enabled": True,
+                    "status": "ABORTED_PROVIDER_ERROR",
+                    "sample_requested": len(sample),
+                    "evaluated_count": 0,
+                    "error_detail": first_error,
+                }
+
+    return {
+        "enabled": True,
+        "status": "COMPLETED",
+        "sample_requested": len(sample),
+        "evaluated_count": tp + fp + fn + tn,
+        "errors": errors,
+        "avg_latency_ms": round(sum(latencies_ms) / max(1, len(latencies_ms)), 2),
+        **_compute_prf1(tp, fp, fn, tn),
+    }
 
 
 def _compute_prf1(tp: int, fp: int, fn: int, tn: int) -> dict[str, float]:
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if (precision + recall) > 0
-        else 0.0
-    )
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
     fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
     return {
         "precision_pct": round(precision * 100, 2),
@@ -93,7 +437,9 @@ def _compute_prf1(tp: int, fp: int, fn: int, tn: int) -> dict[str, float]:
     }
 
 
-def run_benchmark_evaluation() -> dict[str, object]:
+def run_benchmark_evaluation(
+    *, live_llm: bool = False, llm_sample: int = 18
+) -> dict[str, object]:
     """Run all 200 cases end-to-end and write `BENCHMARK_REPORT.md` + `eval_metrics.json`."""
     repo_root = Path(__file__).resolve().parents[1]
     bench_file = repo_root / "benchmarks" / "data" / "giu_loi_bench_200.jsonl"
@@ -107,11 +453,24 @@ def run_benchmark_evaluation() -> dict[str, object]:
         for line in bench_file.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+
+    unique_texts = len({str(r["promise_text_vi"]) for r in rows})
+    unique_semantic_pairs = len(
+        {
+            (
+                str(r["split"]),
+                _semantic_fingerprint(CampaignSpec.model_validate(r["ground_truth_promise_spec"])),
+                _semantic_fingerprint(CampaignSpec.model_validate(r["config_spec"])),
+            )
+            for r in rows
+        }
+    )
+
     equiv_and_bug_rows = [r for r in rows if r["split"] != "AMBIGUOUS"]
     ambiguous_rows = [r for r in rows if r["split"] == "AMBIGUOUS"]
 
-    # Counters for 170 Equivalence vs Bug cases (Positive = Bug exists: 110 bugs, 60 clean)
     qa_tp = qa_fp = qa_fn = qa_tn = 0
+    qa12_tp = qa12_fp = qa12_fn = qa12_tn = 0
     surf_tp = surf_fp = surf_fn = surf_tn = 0
     gl_tp = gl_fp = gl_fn = gl_tn = 0
     gl_exact_witness_verified = 0
@@ -123,8 +482,8 @@ def run_benchmark_evaluation() -> dict[str, object]:
         gt_p = CampaignSpec.model_validate(r["ground_truth_promise_spec"])
         cfg = CampaignSpec.model_validate(r["config_spec"])
 
-        # 1. Traditional Happy-Path QA
-        qa_pred = _baseline_happy_path_qa_detects_bug(gt_p, cfg)
+        # 1. Baseline 1: Happy-Path QA (3 carts)
+        qa_pred = _baseline_happy_path_qa(gt_p, cfg)
         if is_actual_bug and qa_pred:
             qa_tp += 1
         elif not is_actual_bug and qa_pred:
@@ -134,8 +493,19 @@ def run_benchmark_evaluation() -> dict[str, object]:
         else:
             qa_tn += 1
 
-        # 2. Surface Heuristic Baseline
-        surf_pred, _ = _baseline_surface_heuristic_detects_bug(text_vi, cfg)
+        # 2. Baseline 2: Scripted Boundary & Refund QA (12 cases)
+        qa12_pred = _baseline_scripted_qa_12_cases(gt_p, cfg)
+        if is_actual_bug and qa12_pred:
+            qa12_tp += 1
+        elif not is_actual_bug and qa12_pred:
+            qa12_fp += 1
+        elif is_actual_bug and not qa12_pred:
+            qa12_fn += 1
+        else:
+            qa12_tn += 1
+
+        # 3. Baseline 3: Fair Surface Lexical Diff (no Z3)
+        surf_pred, _ = _baseline_surface_lexical_diff(text_vi, cfg)
         if is_actual_bug and surf_pred:
             surf_tp += 1
         elif not is_actual_bug and surf_pred:
@@ -145,7 +515,7 @@ def run_benchmark_evaluation() -> dict[str, object]:
         else:
             surf_tn += 1
 
-        # 3. Giữ Lời 2.0 End-to-End (Raw Vietnamese Text -> Compiler -> Z3 + Oracle)
+        # 4. Giữ Lời 2.0 Offline Mode (Deterministic Grammar + Z3 Optimize + Python Oracle)
         t0 = time.perf_counter_ns()
         compiled_p = compile_deterministic_vi(text_vi, campaign_id=str(r["case_id"]))
         ver = verify_equivalence(compiled_p, cfg, max_horizon=3, optimize_timeout_ms=100)
@@ -155,7 +525,6 @@ def run_benchmark_evaluation() -> dict[str, object]:
         gl_pred = not ver.is_equivalent
         if is_actual_bug and gl_pred:
             gl_tp += 1
-            # Verify emitted witness genuinely breaks `gt_p` vs `cfg` on independent Oracle!
             w = ver.broken_promise_witness or ver.promo_exploit_witness
             if w is not None:
                 gt_tot = evaluate_campaign(gt_p, w.customer, w.transactions).total_final_reward
@@ -188,14 +557,28 @@ def run_benchmark_evaluation() -> dict[str, object]:
     amb_tn = len(clean_equiv_rows) - amb_fp
     amb_prf = _compute_prf1(amb_tp, amb_fp, amb_fn, amb_tn)
 
+    live_llm_metrics: dict[str, object] = (
+        _run_optional_live_llm_eval(equiv_and_bug_rows, llm_sample)
+        if live_llm
+        else {
+            "enabled": False,
+            "status": "NOT_RUN_OFFLINE_MODE",
+            "how_to_run": "PYTHONPATH=.:.. uv run python ../benchmarks/run_eval.py --live-llm --llm-sample 18",
+        }
+    )
+
     metrics = {
         "dataset_size": len(rows),
+        "unique_promise_texts": unique_texts,
+        "unique_semantic_pairs": unique_semantic_pairs,
+        "evaluation_mode": "OFFLINE_DETERMINISTIC_GRAMMAR_PLUS_Z3_ORACLE",
         "equivalence_and_bug_cases": len(equiv_and_bug_rows),
         "ambiguous_positive_cases": len(ambiguous_rows),
         "ambiguous_clean_negative_cases": len(clean_equiv_rows),
         "traditional_qa_3carts": _compute_prf1(qa_tp, qa_fp, qa_fn, qa_tn),
+        "scripted_boundary_refund_qa_12cases": _compute_prf1(qa12_tp, qa12_fp, qa12_fn, qa12_tn),
         "surface_lexical_baseline": _compute_prf1(surf_tp, surf_fp, surf_fn, surf_tn),
-        "giu_loi_2_neuro_symbolic": {
+        "giu_loi_2_deterministic_z3_oracle": {
             **_compute_prf1(gl_tp, gl_fp, gl_fn, gl_tn),
             "oracle_verified_witness_rate_pct": round(
                 (gl_exact_witness_verified / max(1, gl_tp)) * 100, 2
@@ -207,30 +590,59 @@ def run_benchmark_evaluation() -> dict[str, object]:
                 sum(gl_latencies_ms) / len(gl_latencies_ms), 2
             ),
         },
+        "optional_live_direct_llm_baseline": live_llm_metrics,
     }
 
     out_json = repo_root / "benchmarks" / "data" / "eval_metrics.json"
     out_json.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     qa_m = metrics["traditional_qa_3carts"]
+    qa12_m = metrics["scripted_boundary_refund_qa_12cases"]
     sf_m = metrics["surface_lexical_baseline"]
-    gl_m = metrics["giu_loi_2_neuro_symbolic"]
-    assert isinstance(qa_m, dict) and isinstance(sf_m, dict) and isinstance(gl_m, dict)
+    gl_m = metrics["giu_loi_2_deterministic_z3_oracle"]
+    assert (
+        isinstance(qa_m, dict)
+        and isinstance(qa12_m, dict)
+        and isinstance(sf_m, dict)
+        and isinstance(gl_m, dict)
+    )
 
-    report_md = f"""# Báo Cáo Thực Nghiệm Đối Chứng Trên `GiữLời-Bench 200`
+    llm_note = (
+        f"- **Đối chứng Direct-LLM không có Z3 (`--live-llm`):** Trạng thái `{live_llm_metrics['status']}`"
+    )
+    if live_llm_metrics.get("status") == "COMPLETED":
+        llm_note += (
+            f" trên `{live_llm_metrics['evaluated_count']}` ca phân tầng: "
+            f"Precision `{live_llm_metrics['precision_pct']}%`, Recall `{live_llm_metrics['recall_pct']}%`, "
+            f"F1 `{live_llm_metrics['f1_pct']}%`, FPR `{live_llm_metrics['false_positive_rate_pct']}%`, "
+            f"độ trễ TB `{live_llm_metrics['avg_latency_ms']} ms`."
+        )
+    else:
+        llm_note += (
+            " (Chế độ hồi quy cục bộ không gọi API LLM ngoài; chạy "
+            "`PYTHONPATH=.:.. uv run python ../benchmarks/run_eval.py --live-llm --llm-sample 18` "
+            "khi có khóa Gemini/OpenAI còn hạn mức để đo đối chứng trực tiếp LLM-only)."
+        )
 
-- **Phạm vi & Bản chất bộ dữ liệu (Khai báo minh bạch):** `{len(rows)}` cặp chiến dịch tiếng Việt tổng hợp có kiểm soát (`60` Tương đương · `60` Lỗi thất hứa · `50` Lỗ hổng rò rỉ · `30` Mơ hồ ngữ nghĩa) dùng để kiểm tra hồi quy bộ biên dịch ngữ pháp + bộ giải `Z3` ở phạm vi `K ≤ 3`.
-- **Phân tách độ trễ thực tế:** Con số `{gl_m['avg_end_to_end_latency_ms']:.2f} ms` đo đường ống **Ngữ pháp tất định + Z3 Optimize + Python Oracle** chạy cục bộ. Khi bật gọi trực tiếp LLM qua mạng (`gemini-2.5-flash`) cho câu tự do ngoài mẫu, độ trễ mạng thực tế từ `~2 – 14 giây` (xem thêm phép thử 5 câu công khai tại `benchmarks/real_world_stress_test.py`).
+    report_md = f"""# Báo Cáo Thực Nghiệm Đối Chứng Trên `GiữLời-Bench 200` (v2 — Minh Bạch & Không Trùng Lặp)
+
+- **Phạm vi & Tính đa dạng bộ dữ liệu (Tự kiểm định mỗi lần chạy):** `{len(rows)}` cặp chiến dịch tiếng Việt tổng hợp có kiểm soát (**`{unique_texts}/{len(rows)}` câu tiếng Việt duy nhất · `{unique_semantic_pairs}/{len(rows)}` cặp ngữ nghĩa `(promise_spec, config_spec)` duy nhất**, `0` bản sao trùng lặp): `60` Tương đương (6 họ) · `60` Lỗi thất hứa (6 họ) · `50` Lỗ hổng rò rỉ (5 họ) · `30` Mơ hồ ngữ nghĩa (6 mẫu).
+- **Khai báo giới hạn trung thực:** Đây là **bộ kiểm thử hồi quy tổng hợp có kiểm soát (controlled synthetic regression suite)** chạy cục bộ ở chế độ **Ngữ pháp tất định + Z3 Optimize + Python Oracle (`0%` lời gọi Neural LLM trong bảng dưới)** nhằm kiểm định tầng suy luận hình thức `Z3` và bộ biên dịch tất định ở phạm vi `K ≤ 3`. Tập này **không thay thế** khảo sát hiện trường có gán nhãn độc lập bởi nhân sự QA/Pháp chế doanh nghiệp.
+- **Độ trễ thực tế:** Con số **`{gl_m['avg_end_to_end_latency_ms']:.2f} ms`** đo riêng đường ống cục bộ `Grammar + Z3 + Oracle`. Khi bật nhánh LLM trực tiếp (`gemini-2.5-flash`) cho câu tiếng Việt tự do ngoài mẫu, độ trễ mạng thực tế là `~2 – 14 giây`. Xem thêm bộ 12 khuyến mãi công khai & câu đối kháng ngoài phân phối tại `benchmarks/real_world_stress_test.py`.
+{llm_note}
 
 ## 1. Bảng Kết Quả So Sánh Định Lượng (170 Ca Kiểm Chứng Tương Đương & Săn Lỗi Ở `K ≤ 3`)
 
 | Phương pháp kiểm chứng | Precision (%) | Recall — Tỷ lệ bắt lỗi (%) | F1 Score (%) | Báo lỗi giả — FPR (%) | Khớp Python Oracle (%) |
 |---|---:|---:|---:|---:|---:|
-| **1. Baseline 3 giỏ hàng mẫu đơn lẻ (Happy-Path)** | {qa_m['precision_pct']:.2f}% | {qa_m['recall_pct']:.2f}% | {qa_m['f1_pct']:.2f}% | {qa_m['false_positive_rate_pct']:.2f}% | N/A |
-| **2. Heuristic so khớp bề mặt không có Z3** | {sf_m['precision_pct']:.2f}% | {sf_m['recall_pct']:.2f}% | {sf_m['f1_pct']:.2f}% | {sf_m['false_positive_rate_pct']:.2f}% | N/A |
-| **3. Giữ Lời 2.0 (Grammar + Z3 Optimize + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
+| **1. Baseline Happy-Path QA (3 giỏ hàng đơn lẻ)** | {qa_m['precision_pct']:.2f}% | {qa_m['recall_pct']:.2f}% | {qa_m['f1_pct']:.2f}% | {qa_m['false_positive_rate_pct']:.2f}% | N/A |
+| **2. Baseline Scripted QA thực tế (12 kịch bản biên/hoàn đơn tĩnh)** | {qa12_m['precision_pct']:.2f}% | {qa12_m['recall_pct']:.2f}% | {qa12_m['f1_pct']:.2f}% | {qa12_m['false_positive_rate_pct']:.2f}% | N/A |
+| **3. Baseline So khớp bề mặt công bằng (Không có Z3)** | {sf_m['precision_pct']:.2f}% | {sf_m['recall_pct']:.2f}% | {sf_m['f1_pct']:.2f}% | {sf_m['false_positive_rate_pct']:.2f}% | N/A |
+| **4. Giữ Lời 2.0 (Deterministic Grammar + Z3 Optimize + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
 
-## 2. Đánh Giá Hai Chiều Bộ Dò Mơ Hồ (`30` Ca Dương + `60` Ca Âm Đã Ghi Đủ Điều Kiện)
+> **Nhận xét khách quan về Baseline 2 (Scripted QA 12 ca tĩnh):** Ngay cả khi QA viết sẵn 12 kịch bản kiểm thử biên, hoàn tiền 1 phần/toàn phần và hủy đơn đầu, các tổ hợp lỗi sâu (như chọn đúng phân khúc/khung giờ/loại đơn 1 dưới ngưỡng → đơn 2 vượt ngưỡng trong `FIRST_SUCCESSFUL_TX` vs `FIRST_QUALIFYING`, hoặc sai lệch làm tròn `ROUND_HALF_UP` vs `FLOOR_THOUSAND` trên số tiền lẻ không chia hết cho 1.000đ, hoặc biên phút cuối cùng `end_minute_inclusive=False`) vẫn lọt lưới QA tĩnh — trong khi Z3 tìm ra phản ví dụ chính xác theo từng cặp thể lệ–cấu hình.
+
+## 2. Đánh Giá Hai Chiều Bộ Dò Mơ Hồ (`30` Ca Dương / 6 Mẫu + `60` Ca Âm Đã Ghi Đủ Điều Kiện)
 - **Recall trên 30 ca mơ hồ (`AMBIGUOUS`):** **`{gl_m['ambiguity_recall_pct']:.2f}%`** (`{amb_tp}/{len(ambiguous_rows)}` ca).
 - **Precision trên tổng `90` ca âm + dương:** **`{gl_m['ambiguity_precision_pct']:.2f}%`**.
 - **Tỷ lệ báo động giả trên 60 ca đã ghi đủ điều kiện (`FPR`):** **`{gl_m['ambiguity_false_positive_rate_pct']:.2f}%`** (`{amb_fp}/{len(clean_equiv_rows)}` ca).
@@ -243,5 +655,18 @@ def run_benchmark_evaluation() -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    res = run_benchmark_evaluation()
+    parser = argparse.ArgumentParser(description="Run GiữLời-Bench 200 evaluation.")
+    parser.add_argument(
+        "--live-llm",
+        action="store_true",
+        help="Also run optional Direct-LLM (without Z3) baseline via configured API key.",
+    )
+    parser.add_argument(
+        "--llm-sample",
+        type=int,
+        default=18,
+        help="Stratified sample size for --live-llm mode (default: 18).",
+    )
+    cli_args = parser.parse_args()
+    res = run_benchmark_evaluation(live_llm=cli_args.live_llm, llm_sample=cli_args.llm_sample)
     print(json.dumps(res, indent=2, ensure_ascii=False))

@@ -26,7 +26,6 @@ import {
   ALL_SOURCES_LIST,
   api,
   CATEGORY_LABELS,
-  formatMinuteOfDay,
   formatVnd,
   SOURCE_LABELS,
 } from "@/lib/api";
@@ -96,6 +95,24 @@ const DEFAULT_WALLET_VOUCHERS: string[] = [
   "Ví Trả Sau: Hoàn 25.000đ cho mọi đơn hàng từ 150.000đ thanh toán bằng Ví Trả Sau.",
 ];
 
+function minuteToTimeStr(minOfDay: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.floor(minOfDay)));
+  const hh = Math.floor(clamped / 60)
+    .toString()
+    .padStart(2, "0");
+  const mm = (clamped % 60).toString().padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function timeStrToMinute(val: string, fallback: number): number {
+  const parts = val.split(":");
+  if (parts.length !== 2) return fallback;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  return Math.max(0, Math.min(1439, h * 60 + m));
+}
+
 export default function ShopperAssistantPage() {
   const [activeTab, setActiveTab] = useState<"SINGLE_CART" | "SPLIT_MULTI">(
     "SINGLE_CART",
@@ -104,6 +121,7 @@ export default function ShopperAssistantPage() {
   const [plannedTx, setPlannedTx] = useState<TxEvent>(SHOPPER_PRESETS[0].tx);
   const [isNewUser, setIsNewUser] = useState(true);
   const [response, setResponse] = useState<ShopperApiResponse | null>(null);
+  const [isStale, setIsStale] = useState(false);
   const [loading, setLoading] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -115,9 +133,12 @@ export default function ShopperAssistantPage() {
     DEFAULT_WALLET_VOUCHERS,
   );
   const [shipPerOrder, setShipPerOrder] = useState<number>(15000);
+  const [allowedSplitSources, setAllowedSplitSources] =
+    useState<PaymentSource[]>(ALL_SOURCES_LIST);
   const [splitResult, setSplitResult] = useState<MultiVoucherSplitResult | null>(
     null,
   );
+  const [isSplitStale, setIsSplitStale] = useState(false);
 
   const runCheck = async (tncOverride?: string, txOverride?: TxEvent) => {
     setLoading(true);
@@ -135,6 +156,7 @@ export default function ShopperAssistantPage() {
         max_topup_vnd: 200000,
       });
       setResponse(res);
+      setIsStale(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi kiểm tra giỏ hàng.",
@@ -158,9 +180,11 @@ export default function ShopperAssistantPage() {
           segment: "STANDARD",
         },
         shipping_fee_per_order_vnd: shipPerOrder,
-        checkout_minute: 750,
+        checkout_minute: plannedTx.created_minute ?? 750,
+        allowed_user_sources: allowedSplitSources,
       });
       setSplitResult(res);
+      setIsSplitStale(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi tối ưu tách đơn đa voucher.",
@@ -202,9 +226,12 @@ export default function ShopperAssistantPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const advice =
-    response?.result.best_net_saving_advice ??
-    response?.result.unlock_reward_advice;
+  const uncovered = response?.compiled_spec.unmodeled_clauses ?? [];
+  const needsReview = uncovered.length > 0 || Boolean(
+    response?.compiled_spec.clause_coverage?.some(clause => clause.tier === "UNMODELED" || clause.tier === "AMBIGUOUS"),
+  ) || /fallback|degraded/i.test(response?.compiler_engine ?? "");
+  const advice = needsReview ? null :
+    response?.result.best_net_saving_advice ?? response?.result.unlock_reward_advice;
 
   return (
     <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-6 sm:px-6">
@@ -216,11 +243,16 @@ export default function ShopperAssistantPage() {
               <ShoppingBag className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold text-slate-900">
-                TRỢ LÝ NGƯỜI MUA SẮM — SOI BẪY CHỮ NHỎ & TÁCH/GỘP ĐƠN TỐI ƯU (Z3)
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-extrabold text-slate-900">
+                  Giả lập giỏ hàng cho QA và chăm sóc khách hàng
+                </h1>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-300">
+                  Labs
+                </span>
+              </div>
               <p className="text-xs text-slate-500">
-                Dán thể lệ, tải ảnh chụp màn hình voucher hoặc tối ưu tách/gộp giỏ hàng nhiều mã để tiết kiệm tiền túi tối đa
+                Dùng đơn hàng giả lập để kiểm tra điều kiện nhận thưởng và giải thích kết quả cho khách.
               </p>
             </div>
           </div>
@@ -309,7 +341,10 @@ export default function ShopperAssistantPage() {
               <textarea
                 rows={3}
                 value={promiseText}
-                onChange={(e) => setPromiseText(e.target.value)}
+                onChange={(e) => {
+                  setPromiseText(e.target.value);
+                  setIsStale(true);
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
               />
             </div>
@@ -328,15 +363,16 @@ export default function ShopperAssistantPage() {
                     step={5000}
                     min={1000}
                     value={plannedTx.gross_amount ?? 200000}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         gross_amount: Math.max(
                           1000,
                           Number(e.target.value) || 1000,
                         ),
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
                   />
                 </div>
@@ -349,15 +385,16 @@ export default function ShopperAssistantPage() {
                     step={5000}
                     min={0}
                     value={plannedTx.other_discount ?? 0}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         other_discount: Math.max(
                           0,
                           Number(e.target.value) || 0,
                         ),
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
                   />
                 </div>
@@ -370,12 +407,13 @@ export default function ShopperAssistantPage() {
                     step={5000}
                     min={0}
                     value={plannedTx.shipping_fee ?? 0}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         shipping_fee: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
                   />
                 </div>
@@ -388,12 +426,13 @@ export default function ShopperAssistantPage() {
                   </label>
                   <select
                     value={plannedTx.category ?? "ECOMMERCE"}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         category: e.target.value as TxCategory,
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                   >
                     {ALL_CATEGORIES_LIST.map((c) => (
@@ -409,12 +448,13 @@ export default function ShopperAssistantPage() {
                   </label>
                   <select
                     value={plannedTx.payment_source ?? "MOMO_WALLET"}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         payment_source: e.target.value as PaymentSource,
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                   >
                     {ALL_SOURCES_LIST.map((s) => (
@@ -431,12 +471,13 @@ export default function ShopperAssistantPage() {
                   <input
                     type="checkbox"
                     checked={Boolean(plannedTx.has_other_promo)}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setPlannedTx({
                         ...plannedTx,
                         has_other_promo: e.target.checked,
-                      })
-                    }
+                      });
+                      setIsStale(true);
+                    }}
                   />
                   Đang bật kèm ưu đãi khác trên ví
                 </label>
@@ -444,14 +485,31 @@ export default function ShopperAssistantPage() {
                   <input
                     type="checkbox"
                     checked={isNewUser}
-                    onChange={(e) => setIsNewUser(e.target.checked)}
+                    onChange={(e) => {
+                      setIsNewUser(e.target.checked);
+                      setIsStale(true);
+                    }}
                   />
                   Tôi là khách hàng mới lần đầu
                 </label>
-                <span className="font-mono text-slate-500">
-                  Giờ thanh toán:{" "}
-                  {formatMinuteOfDay(plannedTx.created_minute ?? 750)}
-                </span>
+                <label className="flex items-center gap-2 font-medium text-slate-700">
+                  <span>Giờ thanh toán:</span>
+                  <input
+                    type="time"
+                    value={minuteToTimeStr(plannedTx.created_minute ?? 750)}
+                    onChange={(e) => {
+                      setPlannedTx({
+                        ...plannedTx,
+                        created_minute: timeStrToMinute(
+                          e.target.value,
+                          plannedTx.created_minute ?? 750,
+                        ),
+                      });
+                      setIsStale(true);
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-semibold text-slate-800"
+                  />
+                </label>
               </div>
             </div>
 
@@ -462,18 +520,27 @@ export default function ShopperAssistantPage() {
               className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
             >
               {loading
-                ? "Đang tính toán & tối ưu bằng Z3..."
+                ? "Đang kiểm tra giỏ hàng…"
                 : "Kiểm tra Tiền Hoàn Thực Nhận & Tối Ưu Giỏ Hàng"}
             </button>
           </div>
 
           {/* Right Outcome & Counterfactual Z3 Optimizer */}
           <div className="space-y-4 lg:col-span-5">
+            {isStale && response && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  Giỏ hàng hoặc thể lệ vừa thay đổi. Bấm{" "}
+                  <strong>&ldquo;Kiểm tra Tiền Hoàn Thực Nhận&rdquo;</strong> để tính lại kết quả mới.
+                </span>
+              </div>
+            )}
             {response && (
-              <>
+              <div className={isStale ? "space-y-4 opacity-70 transition" : "space-y-4 transition"}>
                 <div
                   className={`rounded-2xl border-2 p-5 shadow-sm ${
-                    response.result.qualifies_currently
+                    needsReview ? "border-amber-400 bg-amber-50" : response.result.qualifies_currently
                       ? "border-emerald-400 bg-emerald-50/70"
                       : "border-rose-400 bg-rose-50/70"
                   }`}
@@ -482,7 +549,7 @@ export default function ShopperAssistantPage() {
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                       Kết quả với giỏ hàng hiện tại
                     </span>
-                    {response.result.qualifies_currently ? (
+                    {needsReview ? <strong className="text-amber-900">Cần người duyệt điều kiện</strong> : response.result.qualifies_currently ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Đạt ưu đãi
                       </span>
@@ -496,7 +563,7 @@ export default function ShopperAssistantPage() {
                   <div className="mt-3 flex items-baseline justify-between">
                     <div>
                       <div className="text-xs text-slate-600">
-                        Tiền hoàn thực nhận:
+                        Tiền hoàn theo phần đã mô hình hóa
                       </div>
                       <div className="font-mono text-3xl font-extrabold text-slate-900">
                         {formatVnd(response.result.current_reward_vnd)}
@@ -504,7 +571,7 @@ export default function ShopperAssistantPage() {
                     </div>
                     <div className="text-right">
                       <div className="text-xs text-slate-600">
-                        Tiền túi thực chi sau hoàn:
+                        Thực chi dự kiến sau hoàn
                       </div>
                       <div className="font-mono text-xl font-bold text-slate-800">
                         {formatVnd(response.result.current_out_of_pocket_vnd)}
@@ -512,6 +579,10 @@ export default function ShopperAssistantPage() {
                     </div>
                   </div>
 
+                  {needsReview && <div className="mt-3 text-sm text-amber-950">
+                    <p>Chưa thể xác nhận quyền hưởng ưu đãi vì còn điều kiện phải kiểm tra. Chỉ dùng số tiền trên để tham khảo.</p>
+                    {uncovered.map((clause, i) => <p key={i} className="mt-1">{clause}</p>)}
+                  </div>}
                   {response.result.trap_warnings_vi.length > 0 && (
                     <div className="mt-4 space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-rose-900 ring-1 ring-rose-200">
                       <div className="font-bold">
@@ -531,7 +602,7 @@ export default function ShopperAssistantPage() {
                   <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white shadow-md">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
                       <Sparkles className="h-4 w-4" />
-                      <span>Gợi ý Tối ưu Toán học từ Z3 Optimize</span>
+                      <span>Phương án cho giỏ hàng giả lập</span>
                     </div>
                     <p className="mt-2 text-sm font-semibold leading-relaxed">
                       {advice.action_summary_vi}
@@ -570,7 +641,7 @@ export default function ShopperAssistantPage() {
                     </button>
                   </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -586,7 +657,7 @@ export default function ShopperAssistantPage() {
                 {basketItems.length < 6 && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setBasketItems([
                         ...basketItems,
                         {
@@ -595,8 +666,9 @@ export default function ShopperAssistantPage() {
                           price_vnd: 100000,
                           category: "ECOMMERCE",
                         },
-                      ])
-                    }
+                      ]);
+                      setIsSplitStale(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-800 hover:bg-slate-200"
                   >
                     <Plus className="h-3.5 w-3.5" /> Thêm món
@@ -617,9 +689,29 @@ export default function ShopperAssistantPage() {
                         const copy = [...basketItems];
                         copy[idx] = { ...it, name_vi: e.target.value };
                         setBasketItems(copy);
+                        setIsSplitStale(true);
                       }}
-                      className="col-span-6 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                      className="col-span-4 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
                     />
+                    <select
+                      value={it.category ?? "ECOMMERCE"}
+                      onChange={(e) => {
+                        const copy = [...basketItems];
+                        copy[idx] = {
+                          ...it,
+                          category: e.target.value as TxCategory,
+                        };
+                        setBasketItems(copy);
+                        setIsSplitStale(true);
+                      }}
+                      className="col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700"
+                    >
+                      {ALL_CATEGORIES_LIST.map((c) => (
+                        <option key={c} value={c}>
+                          {CATEGORY_LABELS[c]}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       type="number"
                       step={10000}
@@ -632,15 +724,17 @@ export default function ShopperAssistantPage() {
                           price_vnd: Math.max(1000, Number(e.target.value) || 1000),
                         };
                         setBasketItems(copy);
+                        setIsSplitStale(true);
                       }}
-                      className="col-span-5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                      className="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono font-bold"
                     />
                     {basketItems.length > 1 && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setBasketItems(basketItems.filter((_, i) => i !== idx))
-                        }
+                        onClick={() => {
+                          setBasketItems(basketItems.filter((_, i) => i !== idx));
+                          setIsSplitStale(true);
+                        }}
                         className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -659,12 +753,13 @@ export default function ShopperAssistantPage() {
                 {walletVouchers.length < 5 && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setWalletVouchers([
                         ...walletVouchers,
                         "Hoàn 20.000đ cho đơn từ 150.000đ thanh toán bằng Ví MoMo.",
-                      ])
-                    }
+                      ]);
+                      setIsSplitStale(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-800 hover:bg-slate-200"
                   >
                     <Plus className="h-3.5 w-3.5" /> Thêm Voucher
@@ -681,17 +776,19 @@ export default function ShopperAssistantPage() {
                         const copy = [...walletVouchers];
                         copy[idx] = e.target.value;
                         setWalletVouchers(copy);
+                        setIsSplitStale(true);
                       }}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-900"
                     />
                     {walletVouchers.length > 1 && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           setWalletVouchers(
                             walletVouchers.filter((_, i) => i !== idx),
-                          )
-                        }
+                          );
+                          setIsSplitStale(true);
+                        }}
                         className="mt-2 text-slate-400 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -702,31 +799,70 @@ export default function ShopperAssistantPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700">
-                  Phí giao hàng mỗi đơn (VNĐ):
-                </span>
-                <input
-                  type="number"
-                  step={5000}
-                  min={0}
-                  value={shipPerOrder}
-                  onChange={(e) =>
-                    setShipPerOrder(Math.max(0, Number(e.target.value) || 0))
-                  }
-                  className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
-                />
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              <div>
+                <div className="mb-1.5 font-bold text-slate-700">
+                  3. Nguồn tiền bạn đang sở hữu (không gợi ý nguồn chưa mở):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_SOURCES_LIST.map((src) => {
+                    const active = allowedSplitSources.includes(src);
+                    return (
+                      <button
+                        key={src}
+                        type="button"
+                        onClick={() => {
+                          const next = active
+                            ? allowedSplitSources.filter((s) => s !== src)
+                            : [...allowedSplitSources, src];
+                          if (next.length > 0) {
+                            setAllowedSplitSources(next);
+                            setIsSplitStale(true);
+                          }
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          active
+                            ? "bg-emerald-600 text-white"
+                            : "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {SOURCE_LABELS[src]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <label className="flex items-center gap-2 font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isNewUser}
-                  onChange={(e) => setIsNewUser(e.target.checked)}
-                />
-                Khách hàng mới chưa từng đặt đơn
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-700">
+                    Phí giao hàng mỗi đơn (VNĐ):
+                  </span>
+                  <input
+                    type="number"
+                    step={5000}
+                    min={0}
+                    value={shipPerOrder}
+                    onChange={(e) => {
+                      setShipPerOrder(Math.max(0, Number(e.target.value) || 0));
+                      setIsSplitStale(true);
+                    }}
+                    className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isNewUser}
+                    onChange={(e) => {
+                      setIsNewUser(e.target.checked);
+                      setIsSplitStale(true);
+                    }}
+                  />
+                  Khách hàng mới chưa từng đặt đơn
+                </label>
+              </div>
             </div>
 
             <button
@@ -742,8 +878,20 @@ export default function ShopperAssistantPage() {
           </div>
 
           <div className="space-y-4 lg:col-span-5 text-xs">
+            {isSplitStale && splitResult && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  Giỏ hàng, voucher hoặc nguồn tiền vừa thay đổi. Bấm nút tối ưu bên trái để tính lại.
+                </span>
+              </div>
+            )}
             {splitResult && (
-              <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white shadow-md space-y-4">
+              <div
+                className={`rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white shadow-md space-y-4 transition ${
+                  isSplitStale ? "opacity-70" : ""
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="rounded-full bg-emerald-500 px-3 py-1 font-extrabold text-slate-950">
                     {splitResult.recommended_strategy === "SPLIT_2_ORDERS"

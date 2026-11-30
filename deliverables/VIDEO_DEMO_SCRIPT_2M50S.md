@@ -1,46 +1,21 @@
-# KỊCH BẢN QUAY VIDEO DEMO SẢN PHẨM CHẠY THẬT (2 PHÚT 50 GIÂY — 1 LUỒNG OPS SẮC NÉT)
-*Quy định Thể lệ: Tối đa 3 phút (180s) — kịch bản thiết kế đúng **170 giây (`2:50`)**, tập trung **duy nhất vào 1 người dùng mục tiêu (Nhân sự Vận hành / QA duyệt chiến dịch)** để giám khảo nắm trọn câu chuyện ngay lần xem đầu tiên.*
+# Kịch bản thu hình Giữ Lời 2.0
 
----
+**Độ dài mục tiêu 2 phút 46 giây.** Người xem theo chân một nhân sự QA duyệt chiến dịch. Dùng URL công khai đã kiểm tra khi quay bản nộp. Trong cảnh AI trực tiếp, chọn một biến thể viết tắt chưa gọi trước đó và chỉ gọi tên nhà cung cấp sau khi giao diện xác nhận đã nhận phản hồi mới. Đọc số tiền, thời gian và nguồn từ lần quay.
 
-## `[0:00 – 0:25]` (25s) Bài Toán Quyết Định Của Đội Vận Hành Trước Giờ Bấm Publish
-- **Thao tác màn hình:** Mở sẵn **Fintech Ops Studio** tại kịch bản `S09`. Rê chuột chỉ vào câu Thể lệ bên trái (*"Hoàn 20.000đ nếu đơn thanh toán thành công đầu tiên đạt từ 200.000đ. Dưới ngưỡng, ưu đãi kết thúc"*) và ô Cấu hình bên phải (`FIRST_QUALIFYING`).
-- **Lời thoại tự nhiên:**
-  > *"Chào Ban Giám khảo! Trước khi một chiến dịch hoàn tiền được phát hành, câu hỏi khó nhất của đội Vận hành và QA là: Cấu hình kỹ thuật vừa nhập có thực sự trả tiền đúng như câu chữ Thể lệ khách hàng đọc hay không? Với các đơn thử thông thường 250.000đ, cả hai bên trên màn hình đều trả 20.000đ như nhau — nhưng bên trong lại ẩn chứa một sai lệch ngữ nghĩa."*
+| Thời gian | Thao tác trên màn hình | Lời thoại |
+|---|---|---|
+| 0:00–0:18 | Mở S09. Chỉ vào chênh lệch và khoản hoàn trên thẻ đầu trang. | “Một khách mua hai đơn. Thể lệ hứa hoàn 0 đồng, cấu hình lại chi 20.000 đồng. Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền.” |
+| 0:18–0:44 | Bấm **Xem 2 hóa đơn & vá lỗi**. Đọc giá trị của hai đơn đang hiện. Chỉ trường quyết định thứ tự đơn. | “Đơn đầu của khách thấp hơn ngưỡng. Theo thể lệ, cơ hội nhận thưởng kết thúc ở đó. Cấu hình lại đợi đến đơn đầu tiên đủ giá trị. Chạy thử một đơn 250.000 đồng sẽ bỏ sót sự khác biệt này.” |
+| 0:44–1:08 | Bấm **Lưu thành Bài Test Hồi Quy**. Chọn **Áp dụng Bản vá Cấu hình & Chạy lại**, sau đó **Kiểm tra trước khi phát hành**. Chiếu số ca hồi quy và quyết định. | “Tôi giữ hóa đơn này làm bài kiểm tra cho lần sau. Sau khi sửa thứ tự đơn, hai bên trả cùng số tiền trong phạm vi kiểm tra. Cổng phát hành duyệt đúng phiên bản vừa chạy.” |
+| 1:08–1:31 | Sửa 20.000đ trong thể lệ thành 80.000đ. Bấm **Tìm giao dịch lệch tiền**. Chốt cơ sở ngưỡng phù hợp khi có câu hỏi, chạy lại, rồi kiểm tra trước khi phát hành. | “Bây giờ tôi nâng mức hoàn lên 80.000 đồng. Quyết định cũ biến mất. Cấu hình vẫn trả 20.000 đồng, nên lần duyệt này phải chặn phát hành.” |
+| 1:31–1:51 | Trong **Nhập câu mới**, tự gõ `don tu 145k giam 12%, max 22k, moi kh 1 lan thoi nha` hoặc biến thể chưa gọi. Bấm **Đọc thể lệ và tìm chỗ cần làm rõ**. Chiếu tên nguồn, thời gian và bảng so sánh. | “Tôi nhập thể lệ không dấu. Đây là nguồn thực sự trả lời và thời gian của lượt này. Tôi kiểm tra bốn trường: ngưỡng 145.000, giảm 12%, tối đa 22.000 và mỗi khách một lượt.” Nếu hai cách đọc giống nhau, nói rõ kết quả trùng khớp. |
+| 1:51–2:28 | Dán **“Thứ Năm, 50 khách sớm nhất mua cả vé phim lẫn bắp nước, đơn từ 80K giảm 99% tối đa 95K.”** Để sẵn cấu hình **khớp phần đã mô hình hóa** theo hướng dẫn bên dưới. Chốt cơ sở ngưỡng nếu được hỏi, chạy đối chiếu; giữ nguyên điều khoản cam, không xác nhận đã duyệt ngoài hệ thống. Bấm **Kiểm tra trước khi phát hành**. | “Hệ thống có thể tính ngưỡng và mức giảm. Muốn biết ai nằm trong 50 khách đầu tiên hoặc mua đủ combo phải đối chiếu với dữ liệu của chương trình. Với phần tiền đã khớp nhưng điều kiện ấy còn mở, quyết định là cần người duyệt.” |
+| 2:28–2:46 | Quay về hóa đơn S09 đã lưu. Chỉ vào mã phiên bản và bài kiểm thử có thể xuất. | “Đội vận hành có một hóa đơn tái hiện được, một bản sửa và một quyết định gắn với đúng phiên bản. Bước tiếp theo là mang chính ca này sang staging để kiểm tra với hệ thống trả thưởng.” |
 
----
+## Chuẩn bị cảnh vé phim
 
-## `[0:25 – 1:20]` (55s) Đọc Bảng Hóa Đơn Phản Ví Dụ Song Song & Cơ Chế Kiểm Chứng Z3 + Oracle
-- **Thao tác màn hình:**
-  1. Bấm **"Chuyển sang biên dịch trực tiếp từ văn bản này"** trên thanh nguồn đầu vào, rồi bấm **"Tìm Giao dịch Gây Lệch Tiền Ngay"**.
-  2. Cuộn xuống **Bảng Hóa Đơn Phản Ví Dụ Song Song** (chỉ rõ Đơn #1 dưới ngưỡng `200.000đ`, tiếp theo là Đơn #2 đạt `200.000đ`, cột Thể lệ trả `0đ`, cột Cấu hình chi `20.000đ`, nhãn xanh *Đã đối chứng Python Oracle*).
-  3. Mở nhanh bảng **Kiểm chứng Dịch Ngược Tiếng Việt Bình Dân** chỉ dòng khác biệt ở mục *Cách đếm thứ tự đơn*.
-- **Lời thoại:**
-  > *"Thay vì nhờ LLM tính nhẩm, Giữ Lời 2.0 biên dịch điều khoản sang mô hình số nguyên `PromoIR` 12 chiều và dùng bộ giải **Z3 SMT Solver** tìm chuỗi phản ví dụ ngắn nhất trong phạm vi K giao dịch, sau đó chạy lại trên **Python Oracle** độc lập. Kết quả hiện rõ trên hai hóa đơn song song: khi khách phát sinh đơn thành công đầu tiên dưới ngưỡng rồi mới đặt đơn thứ hai 200.000đ, Thể lệ quy định 0 đồng nhưng Cấu hình lại chi nhầm 20.000đ."*
+Dùng văn bản trên để gọi `POST /api/v1/parse-and-check-ambiguity`, lấy **toàn bộ** `compiled_promise_spec` của lần chạy và dán vào **Mã cấu hình** tại cùng chiến dịch. Trong giao diện, đối chiếu lại sau khi dán, xử lý cùng lựa chọn về cơ sở ngưỡng nếu được hỏi. Kiểm tra phần chi trả khớp và chưa xác nhận điều khoản cam. Chạy trước cảnh này một lần trên cùng bản triển khai; cấu hình khởi đầu của chiến dịch mới có ngưỡng 200.000đ và hoàn cố định 20.000đ sẽ dẫn sang quyết định chặn.
 
----
+## Khi quay cảnh AI
 
-## `[1:20 – 2:00]` (40s) Khóa Bài Test Hồi Quy, Vá Cấu Hình & Kiểm Chứng Chống Duyệt Nhầm Bản Cũ
-- **Thao tác màn hình:**
-  1. Bấm **"Lưu thành Bài Test Hồi Quy"** ngay trên bảng hóa đơn.
-  2. Cuộn xuống khung **Đề xuất Bản Vá Kép**, bấm **"Áp dụng Bản vá Cấu hình & Chạy lại"** $\rightarrow$ Kết quả chuyển sang xanh: *Tương đương toán học trong phạm vi K ≤ 4 giao dịch*.
-  3. Bấm **"Chạy CI/CD Pre-Publish Gate"** $\rightarrow$ Hiện `PASS` kèm mã băm phiên bản.
-  4. **Thao tác ăn điểm trung thực:** Sửa nhanh con số trên ô Thể lệ từ `20.000đ` thành `80.000đ` $\rightarrow$ Màn hình lập tức bật cảnh báo vàng hủy trạng thái CI cũ!
-- **Lời thoại:**
-  > *"Chỉ với một cú nhấp, QA khóa ngay tình huống này thành bài kiểm thử hồi quy chạy độc lập và áp dụng bản vá cấu hình để vượt qua cổng CI/CD. Đặc biệt, mọi phán quyết đều gắn chặt với mã băm phiên bản: ngay khi nhân viên sửa thể lệ từ 20.000đ lên 80.000đ, trạng thái PASS lập tức bị thu hồi để không bao giờ xảy ra lỗi duyệt nhầm phiên bản cũ."*
-
----
-
-## `[2:00 – 2:30]` (30s) Trung Thực Với Câu Mơ Hồ & Điều Khoản Ngoài Mô Hình (Màu Vàng & Cam)
-- **Thao tác màn hình:**
-  1. Bấm nút **"Nhập câu mới (Live Pipeline)"**, dán câu thực tế: *"Thứ Năm, 50 khách sớm nhất mua cả vé phim lẫn bắp nước, đơn từ 80K giảm 99% tối đa 95K."* rồi bấm **"Phân tích & Kiểm tra Mơ hồ"**.
-  2. Chỉ vào vùng tô **Màu Cam (`UNMODELED`)** cảnh báo điều kiện *Thứ Năm / 50 khách sớm nhất / bắp nước* nằm ngoài 12 chiều và chạy thử **CI Gate** thấy trả về **`REVIEW_REQUIRED`** (yêu cầu người duyệt xác nhận thay vì tự cấp `PASS`).
-- **Lời thoại:**
-  > *"Điểm cốt lõi của một trợ lý đáng tin cậy là biết rõ giới hạn của mình: khi gặp câu mơ hồ, hệ thống dừng lại hỏi; khi gặp điều kiện ngoài mô hình như giới hạn 50 khách sớm nhất hay mua kèm combo, hệ thống tô màu cam và chuyển cổng CI sang trạng thái `REVIEW_REQUIRED` để con người kiểm tra tích hợp ngoài, tuyệt đối không tô xanh giả."*
-
----
-
-## `[2:30 – 2:50]` (20s) Chốt Giá Trị Cốt Lõi & Khả Năng Tích Hợp Thực Tế
-- **Thao tác màn hình:** Bấm **"Xuất Test"** chiếu nhanh mã `pytest` / `Java JUnit 5` sinh tự động trên màn hình chính.
-- **Lời thoại:**
-  > *"Không cần dữ liệu cá nhân, kiểm toán đầy đủ giấy phép mã nguồn mở và tích hợp gọn qua API `/ci-gate` cùng bộ test xuất tự động — Giữ Lời 2.0 giúp đội ngũ vận hành phát hiện sớm sai lệch thể lệ một cách minh bạch và có cơ sở toán học. Cảm ơn Ban Giám khảo!"*
+Chuẩn bị trước kết nối miễn phí còn hạn mức. Nếu màn hình cho biết đã dùng bộ nhớ đệm hoặc bộ quy tắc dự phòng, quay rõ trạng thái thực và ghi âm đúng trạng thái đó. Nếu cần minh họa cuộc gọi trực tiếp, quay lại cảnh khi nhà cung cấp khả dụng.

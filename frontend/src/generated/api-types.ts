@@ -4,7 +4,7 @@
 export interface AmbiguityOption {
   option_id: string;
   label_vi: string;
-  payout_in_example_vnd: number;
+  payout_in_example_vnd: number | null;
   resolved_spec: CampaignSpec;
 }
 
@@ -69,6 +69,7 @@ export interface CampaignPayoutBreakdown {
 }
 
 export interface CampaignSpec {
+  compilation_degraded?: boolean;
   campaign_id?: string;
   campaign_name?: string;
   source_text?: string | null;
@@ -105,11 +106,16 @@ export interface CiGateRequest {
   promise_text_vi?: string | null;
   candidate_config_spec: CampaignSpec;
   max_horizon?: number;
+  allow_interleaved_refunds?: boolean;
   prefer_llm?: boolean;
   acknowledged_unmodeled_clauses?: boolean;
+  reviewer_id?: string | null;
 }
 
 export interface CiGateResponse {
+  audit_id?: string;
+  tenant_id?: string;
+  verified_reviewer?: string;
   gate_decision: "PASS" | "REVIEW_REQUIRED" | "BLOCK_RELEASE";
   gate_reason_vi?: string;
   compiler_engine_used?: string;
@@ -141,6 +147,13 @@ export interface ClauseCoverageItem {
 export type ClawbackPolicy = "NONE_KEEP_ALL" | "CLAWBACK_FULL_REFUND_ONLY" | "FULL_CLAWBACK_ANY_REFUND" | "RECOMPUTE_ON_REMAINING";
 
 export type ComparisonOp = "GTE" | "GT";
+
+export interface CompilerComparison {
+  grammar_eligibility: EligibilityRule;
+  grammar_reward: RewardFormula;
+  grammar_caps_and_lifecycle: CapAndLifecyclePolicy;
+  provider_latency_ms?: number | null;
+}
 
 export interface CounterexampleWitness {
   direction: "BROKEN_PROMISE" | "PROMO_EXPLOIT";
@@ -253,6 +266,8 @@ export interface HealthCheckResponse {
   db_ok: boolean;
   z3_ok: boolean;
   z3_version: string;
+  state_backend?: "redis" | "memory";
+  auth_enforced?: boolean;
   configured_llm_providers: Array<string>;
 }
 
@@ -281,6 +296,7 @@ export type MonetaryCapBehavior = "CLIP" | "REJECT_IF_EXCEEDS";
 
 export interface MultiCampaignStackingResult {
   is_safe_within_ceiling: boolean;
+  verdict_status?: "SAFE_WITHIN_K" | "BREACH_FOUND" | "SOLVER_TIMEOUT_UNKNOWN";
   is_negative_margin_exploit: boolean;
   max_subsidy_bps: number;
   solve_time_ms: number;
@@ -302,6 +318,7 @@ export interface MultiVoucherSplitRequest {
   customer?: CustomerProfile;
   shipping_fee_per_order_vnd?: number;
   checkout_minute?: number;
+  allowed_user_sources?: Array<PaymentSource> | null;
   prefer_llm?: boolean;
 }
 
@@ -334,11 +351,14 @@ export interface ParseAndAmbiguityRequest {
   config_spec?: CampaignSpec | null;
   campaign_id?: string;
   prefer_llm?: boolean;
+  include_comparison?: boolean;
 }
 
 export interface ParseAndAmbiguityResponse {
   compiled_promise_spec: CampaignSpec;
   compiler_engine: string;
+  provider_latency_ms?: number | null;
+  comparison?: CompilerComparison | null;
   promise_text_hash: string;
   promise_spec_hash: string;
   clause_coverage: Array<ClauseCoverageItem>;
@@ -457,6 +477,7 @@ export interface ShopperCheckRequest {
   planned_tx: TxEvent;
   prior_transactions?: Array<TxEvent>;
   max_topup_vnd?: number;
+  allowed_user_sources?: Array<PaymentSource> | null;
   prefer_llm?: boolean;
 }
 
@@ -487,6 +508,7 @@ export interface StackingVerifyRequest {
   campaigns: Array<StackableCampaignEntry>;
   max_subsidy_bps?: number;
   max_horizon?: number;
+  max_external_discount_bps?: number;
 }
 
 export interface ThreeWayBannerVerifyRequest {
@@ -534,6 +556,7 @@ export interface TxEvent {
   has_other_promo?: boolean;
   status?: TxStatus;
   refund_amount?: number;
+  refund_lag_minutes?: number;
 }
 
 export interface TxPayoutStep {
@@ -564,6 +587,7 @@ export interface VerifyEquivalenceRequest {
   config_spec: CampaignSpec;
   campaign_id?: string;
   max_horizon?: number;
+  allow_interleaved_refunds?: boolean;
   prefer_llm?: boolean;
   persist_run?: boolean;
   input_source_mode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER";
@@ -572,6 +596,7 @@ export interface VerifyEquivalenceRequest {
 
 export interface VerifyEquivalenceResponse {
   run_id: string;
+  tenant_id?: string;
   permalink_path: string;
   created_at_iso: string;
   campaign_id: string;

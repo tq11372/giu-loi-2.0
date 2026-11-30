@@ -114,6 +114,20 @@
             "title": "Char End",
             "type": "integer"
           },
+          "utf16_start": {
+            "default": 0,
+            "description": "Vị trí UTF-16 bắt đầu cho JavaScript String.slice() (an toàn với emoji).",
+            "minimum": 0,
+            "title": "Utf16 Start",
+            "type": "integer"
+          },
+          "utf16_end": {
+            "default": 0,
+            "description": "Vị trí UTF-16 kết thúc cho JavaScript String.slice() (an toàn với emoji).",
+            "minimum": 0,
+            "title": "Utf16 End",
+            "type": "integer"
+          },
           "text": {
             "description": "Nguyên văn mệnh đề tiếng Việt.",
             "title": "Text",
@@ -638,6 +652,12 @@
     "additionalProperties": false,
     "description": "Complete formal specification (`PromoIR`) of a promotion or cashback policy.",
     "properties": {
+      "compilation_degraded": {
+        "default": false,
+        "description": "Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
+        "title": "Compilation Degraded",
+        "type": "boolean"
+      },
       "campaign_id": {
         "default": "camp-default",
         "description": "Mã định danh chiến dịch.",
@@ -991,6 +1011,16 @@
             "type": "integer",
             "vi_group": "Vòng đời đơn",
             "vi_label": "Số tiền hoàn trả (VNĐ)"
+          },
+          "refund_lag_minutes": {
+            "default": 0,
+            "description": "Độ trễ (phút) từ lúc thanh toán đến lúc hoàn trả hoàn tất (0 = hoàn ngay sau thanh toán; >0 cho phép mô phỏng hoàn tiền xen kẽ giữa các đơn).",
+            "maximum": 43200,
+            "minimum": 0,
+            "title": "Refund Lag Minutes",
+            "type": "integer",
+            "vi_group": "Vòng đời đơn",
+            "vi_label": "Độ trễ hoàn tiền (phút)"
           }
         },
         "title": "TxEvent",
@@ -1077,6 +1107,33 @@
       "is_equivalent": {
         "title": "Is Equivalent",
         "type": "boolean"
+      },
+      "verdict_status": {
+        "default": "EQUIVALENT_WITHIN_K",
+        "enum": [
+          "EQUIVALENT_WITHIN_K",
+          "COUNTEREXAMPLE_FOUND",
+          "INCONCLUSIVE_HORIZON_EXCEEDED",
+          "SOLVER_TIMEOUT_UNKNOWN"
+        ],
+        "title": "Verdict Status",
+        "type": "string"
+      },
+      "horizon_sufficient_for_caps": {
+        "default": true,
+        "title": "Horizon Sufficient For Caps",
+        "type": "boolean"
+      },
+      "required_min_horizon": {
+        "default": 1,
+        "minimum": 1,
+        "title": "Required Min Horizon",
+        "type": "integer"
+      },
+      "soundness_notice_vi": {
+        "default": "",
+        "title": "Soundness Notice Vi",
+        "type": "string"
       },
       "risk_type": {
         "$ref": "#/$defs/DiscrepancyRiskType"

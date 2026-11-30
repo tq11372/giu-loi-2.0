@@ -1,21 +1,30 @@
 {
   "dataset_size": 200,
+  "unique_promise_texts": 200,
+  "unique_semantic_pairs": 200,
+  "evaluation_mode": "OFFLINE_DETERMINISTIC_GRAMMAR_PLUS_Z3_ORACLE",
   "equivalence_and_bug_cases": 170,
   "ambiguous_positive_cases": 30,
   "ambiguous_clean_negative_cases": 60,
   "traditional_qa_3carts": {
     "precision_pct": 100.0,
-    "recall_pct": 3.64,
-    "f1_pct": 7.02,
+    "recall_pct": 1.82,
+    "f1_pct": 3.57,
+    "false_positive_rate_pct": 0.0
+  },
+  "scripted_boundary_refund_qa_12cases": {
+    "precision_pct": 100.0,
+    "recall_pct": 75.45,
+    "f1_pct": 86.01,
     "false_positive_rate_pct": 0.0
   },
   "surface_lexical_baseline": {
-    "precision_pct": 50.0,
-    "recall_pct": 18.18,
-    "f1_pct": 26.67,
-    "false_positive_rate_pct": 33.33
+    "precision_pct": 100.0,
+    "recall_pct": 27.27,
+    "f1_pct": 42.86,
+    "false_positive_rate_pct": 0.0
   },
-  "giu_loi_2_neuro_symbolic": {
+  "giu_loi_2_deterministic_z3_oracle": {
     "precision_pct": 100.0,
     "recall_pct": 100.0,
     "f1_pct": 100.0,
@@ -24,6 +33,18 @@
     "ambiguity_recall_pct": 100.0,
     "ambiguity_precision_pct": 100.0,
     "ambiguity_false_positive_rate_pct": 0.0,
-    "avg_end_to_end_latency_ms": 89.83
+    "avg_end_to_end_latency_ms": 66.88
+  },
+  "optional_live_direct_llm_baseline": {
+    "enabled": true,
+    "status": "COMPLETED",
+    "sample_requested": 18,
+    "evaluated_count": 18,
+    "errors": 0,
+    "avg_latency_ms": 3410.06,
+    "precision_pct": 50.0,
+    "recall_pct": 33.33,
+    "f1_pct": 40.0,
+    "false_positive_rate_pct": 66.67
   }
 }

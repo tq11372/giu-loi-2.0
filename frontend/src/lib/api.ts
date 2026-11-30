@@ -212,37 +212,50 @@ export const SOURCE_LABELS: Record<PaymentSource, string> = {
   CREDIT_CARD: "Thẻ tín dụng Quốc tế",
 };
 
+export const SEGMENT_LABELS: Record<UserSegment, string> = {
+  STANDARD: "Khách tiêu chuẩn",
+  VIP: "Khách VIP",
+  STUDENT: "Sinh viên",
+  MERCHANT_PARTNER: "Đối tác bán hàng",
+};
+
+export const BANK_STATUS_LABELS: Record<LinkedBankStatus, string> = {
+  NONE: "Chưa liên kết NH",
+  LINKED_EXISTING: "Đã liên kết NH sẵn",
+  LINKED_FIRST_TIME: "Lần đầu liên kết NH",
+};
+
 export const ORDER_MODE_LABELS: Record<OrderSequenceMode, string> = {
-  ALL_QUALIFYING: "Mọi đơn đủ điều kiện (theo trần lượt)",
-  FIRST_QUALIFYING: "Đơn đầu tiên đạt đủ điều kiện (FIRST_QUALIFYING)",
-  FIRST_SUCCESSFUL_TX: "Chỉ xét đơn thanh toán thành công #1 (FIRST_SUCCESSFUL_TX)",
-  FIRST_ATTEMPTED_TX: "Chỉ xét đơn tạo #1 kể cả đơn hủy (FIRST_ATTEMPTED_TX)",
+  ALL_QUALIFYING: "Mọi đơn đủ điều kiện (theo giới hạn lượt)",
+  FIRST_QUALIFYING: "Đơn đầu tiên đạt đủ điều kiện",
+  FIRST_SUCCESSFUL_TX: "Chỉ xét đơn thanh toán thành công đầu tiên (dưới ngưỡng mất quyền)",
+  FIRST_ATTEMPTED_TX: "Chỉ xét đơn tạo đầu tiên (kể cả đơn bị hủy)",
   EXACT_NTH_SUCCESSFUL_TX: "Đúng đơn thanh toán thành công thứ N",
 };
 
 export const BASIS_LABELS: Record<AmountBasis, string> = {
-  GROSS: "Giá gốc trước giảm giá phụ (GROSS)",
-  NET_EXCL_SHIPPING: "Thực trả sau giảm giá phụ, chưa gồm ship (NET_EXCL_SHIPPING)",
-  NET_INCL_SHIPPING: "Tổng thanh toán gồm cả phí giao hàng (NET_INCL_SHIPPING)",
+  GROSS: "Tổng tiền hàng gốc (trước giảm giá phụ)",
+  NET_EXCL_SHIPPING: "Tiền hàng thực trả sau giảm giá (chưa gồm phí giao hàng)",
+  NET_INCL_SHIPPING: "Tổng thanh toán sau giảm giá (gồm cả phí giao hàng)",
 };
 
 export const REWARD_TYPE_LABELS: Record<RewardType, string> = {
   FIXED: "Số tiền cố định (VNĐ)",
   PERCENTAGE: "Theo phần trăm (%)",
-  TIERED: "Bậc thang lũy tiến (Tiered)",
+  TIERED: "Bậc thang lũy tiến",
 };
 
 export const ROUNDING_LABELS: Record<RoundingMode, string> = {
-  FLOOR: "Làm tròn xuống đồng chẵn (FLOOR)",
-  ROUND_HALF_UP: "Làm tròn chuẩn từ 0,5 lên (ROUND_HALF_UP)",
-  FLOOR_THOUSAND: "Làm tròn xuống hàng nghìn (FLOOR_THOUSAND)",
+  FLOOR: "Làm tròn xuống đồng chẵn",
+  ROUND_HALF_UP: "Làm tròn chuẩn (từ 0,5 lên 1đ)",
+  FLOOR_THOUSAND: "Làm tròn xuống chẵn hàng nghìn",
 };
 
 export const CLAWBACK_LABELS: Record<ClawbackPolicy, string> = {
   RECOMPUTE_ON_REMAINING: "Tính lại ngưỡng & thưởng trên phần đơn còn lại (Chuẩn an toàn)",
   FULL_CLAWBACK_ANY_REFUND: "Thu hồi 100% thưởng nếu phát sinh bất kỳ hoàn trả nào",
-  CLAWBACK_FULL_REFUND_ONLY: "Chỉ thu hồi khi hoàn toàn bộ (Quên thu hồi hoàn 1 phần!)",
-  NONE_KEEP_ALL: "Không thu hồi thưởng kể cả hoàn đơn (Lỗ hổng nghiêm trọng!)",
+  CLAWBACK_FULL_REFUND_ONLY: "Chỉ thu hồi khi hoàn toàn bộ (bỏ sót hoàn 1 phần)",
+  NONE_KEEP_ALL: "Không thu hồi thưởng kể cả hoàn đơn (Rủi ro cao)",
 };
 
 export const QUOTA_MODE_LABELS: Record<QuotaConsumptionMode, string> = {
@@ -251,13 +264,13 @@ export const QUOTA_MODE_LABELS: Record<QuotaConsumptionMode, string> = {
 };
 
 export const MONETARY_CAP_LABELS: Record<MonetaryCapBehavior, string> = {
-  CLIP: "Chi đúng phần hạn mức còn dư (CLIP)",
-  REJECT_IF_EXCEEDS: "Từ chối trắng 0đ nếu vượt hạn mức còn dư (REJECT)",
+  CLIP: "Chi đúng phần hạn mức còn dư",
+  REJECT_IF_EXCEEDS: "Từ chối thưởng (0đ) nếu vượt hạn mức còn dư",
 };
 
 export const TIME_REF_LABELS: Record<TimeReferenceMode, string> = {
-  PAID_TIME: "Thời điểm thanh toán thành công (PAID_TIME)",
-  CREATED_TIME: "Thời điểm khởi tạo đơn hàng (CREATED_TIME)",
+  PAID_TIME: "Thời điểm hoàn tất thanh toán",
+  CREATED_TIME: "Thời điểm khởi tạo đơn hàng",
 };
 
 export const STATUS_LABELS: Record<TxStatus, string> = {

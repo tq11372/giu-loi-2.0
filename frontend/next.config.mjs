@@ -3,6 +3,9 @@ const backendInternal = process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:80
 
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    unoptimized: true,
+  },
   async rewrites() {
     return [
       {

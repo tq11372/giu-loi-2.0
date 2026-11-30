@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   Image as ImageIcon,
   Layers,
@@ -14,13 +16,20 @@ import {
 } from "lucide-react";
 import type {
   CampaignSpec,
+  EquivalenceVerificationResult,
   LegacyConfigImportResult,
   LegacyConfigSample,
   MultiCampaignStackingResult,
   StackableCampaignEntry,
   ThreeWayBannerVerifyResponse,
 } from "@/generated/api-types";
-import { api, formatVnd } from "@/lib/api";
+import {
+  api,
+  CATEGORY_LABELS,
+  formatVnd,
+  SOURCE_LABELS,
+  STATUS_LABELS,
+} from "@/lib/api";
 
 interface EnterprisePowerToolsProps {
   currentConfigSpec: CampaignSpec;
@@ -69,11 +78,57 @@ function generateSampleBannerDataUrl(): string {
   return canvas.toDataURL("image/png");
 }
 
+function renderVerificationSummary(
+  ver: EquivalenceVerificationResult,
+  leftLabel: string,
+  rightLabel: string,
+) {
+  if (
+    ver.verdict_status === "INCONCLUSIVE_HORIZON_EXCEEDED" ||
+    ver.verdict_status === "SOLVER_TIMEOUT_UNKNOWN"
+  ) {
+    return (
+      <span className="font-bold text-amber-900">
+        ⚠ Không thể khẳng định tương đương ({ver.verdict_status}):{" "}
+        {ver.soundness_notice_vi || "Vượt ngưỡng K hoặc hết thời gian giải Z3."}
+      </span>
+    );
+  }
+  if (ver.is_equivalent) {
+    return (
+      <span className="font-bold text-emerald-800">
+        ✓ Khớp toán học trong phạm vi K ≤ {ver.max_tx_horizon_checked}
+      </span>
+    );
+  }
+  const bp = ver.broken_promise_witness;
+  const pe = ver.promo_exploit_witness;
+  return (
+    <div className="space-y-1">
+      {bp && (
+        <div className="font-bold text-rose-800">
+          ✗ {leftLabel} hứa cao hơn {rightLabel}{" "}
+          {formatVnd(Math.abs(bp.delta_vnd))} (Đơn mẫu{" "}
+          {formatVnd(bp.transactions[0]?.gross_amount ?? 0)})
+        </div>
+      )}
+      {pe && (
+        <div className="font-bold text-purple-900">
+          ✗ {rightLabel} trả cao hơn {leftLabel}{" "}
+          {formatVnd(Math.abs(pe.delta_vnd))} (Đơn mẫu{" "}
+          {formatVnd(pe.transactions[0]?.gross_amount ?? 0)})
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function EnterprisePowerTools({
   currentConfigSpec,
   currentPromiseText,
   onImportLegacyIntoStudio,
 }: EnterprisePowerToolsProps) {
+  const [labsOpen, setLabsOpen] = useState(false);
   const [mode, setMode] = useState<ToolMode>("NONE");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -255,9 +310,33 @@ export function EnterprisePowerTools({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-          ⚡ Bộ Công Cụ Mở Rộng Thực Chiến Cho Hệ Sinh Thái Siêu Ứng Dụng:
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const next = !labsOpen;
+            setLabsOpen(next);
+            if (!next) setMode("NONE");
+          }}
+          className="inline-flex items-center gap-2 text-left text-xs font-extrabold uppercase tracking-wider text-slate-700 hover:text-slate-950"
+          aria-expanded={labsOpen}
+        >
+          <span>
+            Công cụ thử nghiệm cho đội kỹ thuật
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold normal-case text-slate-600">
+            {labsOpen ? (
+              <>
+                Thu gọn <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                Mở rộng <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </span>
+        </button>
+
+        {labsOpen && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -309,9 +388,10 @@ export function EnterprisePowerTools({
             Dịch (Z3 Stacking)
           </button>
         </div>
+        )}
       </div>
 
-      {mode !== "NONE" && (
+      {labsOpen && mode !== "NONE" && (
         <div className="mt-4 border-t border-slate-200 pt-4">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-600">
@@ -492,33 +572,22 @@ export function EnterprisePowerTools({
                           className={`rounded-xl border p-3 ${
                             bannerRes.banner_vs_config.is_equivalent
                               ? "border-emerald-300 bg-emerald-50"
-                              : "border-rose-300 bg-rose-50"
+                              : bannerRes.banner_vs_config.verdict_status ===
+                                    "INCONCLUSIVE_HORIZON_EXCEEDED" ||
+                                  bannerRes.banner_vs_config.verdict_status ===
+                                    "SOLVER_TIMEOUT_UNKNOWN"
+                                ? "border-amber-300 bg-amber-50"
+                                : "border-rose-300 bg-rose-50"
                           }`}
                         >
                           <div className="font-extrabold text-slate-900">
                             1. Ảnh Banner ↔ Cấu hình JSON:
                           </div>
                           <div className="mt-1">
-                            {bannerRes.banner_vs_config.is_equivalent ? (
-                              <span className="font-bold text-emerald-800">
-                                ✓ Khớp toán học 100%
-                              </span>
-                            ) : (
-                              <span className="font-bold text-rose-800">
-                                ✗ LỆCH! Banner hứa cao hơn Cấu hình{" "}
-                                {formatVnd(
-                                  Math.abs(
-                                    bannerRes.banner_vs_config.broken_promise_witness
-                                      ?.delta_vnd ?? 0,
-                                  ),
-                                )}{" "}
-                                (Ví dụ đơn{" "}
-                                {formatVnd(
-                                  bannerRes.banner_vs_config.broken_promise_witness
-                                    ?.transactions[0]?.gross_amount ?? 200000,
-                                )}
-                                )
-                              </span>
+                            {renderVerificationSummary(
+                              bannerRes.banner_vs_config,
+                              "Ảnh Banner",
+                              "Cấu hình JSON",
                             )}
                           </div>
                         </div>
@@ -535,18 +604,20 @@ export function EnterprisePowerTools({
                               2. Ảnh Banner ↔ Thể lệ chi tiết:
                             </div>
                             <div className="mt-1">
-                              {bannerRes.banner_vs_terms.is_equivalent ? (
-                                <span className="font-bold text-emerald-800">
-                                  ✓ Khớp hoàn toàn với file Thể lệ
-                                </span>
-                              ) : (
-                                <span className="font-bold text-amber-950">
-                                  ⚠ CẢNH BÁO TREO ĐẦU DÊ: Ảnh Banner bỏ sót trần giới hạn ghi trong Thể lệ PDF!
-                                </span>
+                              {renderVerificationSummary(
+                                bannerRes.banner_vs_terms,
+                                "Ảnh Banner",
+                                "Thể lệ chi tiết",
                               )}
                             </div>
                           </div>
                         )}
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                        <span className="font-bold text-slate-800">
+                          3. Thể lệ chi tiết ↔ Cấu hình JSON:
+                        </span>{" "}
+                        Được đối chiếu trực tiếp tại bàn làm việc Ops Studio phía trên (kèm bóc tách câu mơ hồ &amp; bản vá kép).
                       </div>
                     </div>
                   )}
@@ -618,12 +689,22 @@ export function EnterprisePowerTools({
               {stackRes && (
                 <div
                   className={`rounded-xl border-2 p-4 ${
-                    stackRes.is_safe_within_ceiling
-                      ? "border-emerald-400 bg-emerald-50"
-                      : "border-purple-400 bg-purple-50"
+                    stackRes.verdict_status === "SOLVER_TIMEOUT_UNKNOWN"
+                      ? "border-amber-400 bg-amber-50"
+                      : stackRes.is_safe_within_ceiling
+                        ? "border-emerald-400 bg-emerald-50"
+                        : "border-purple-400 bg-purple-50"
                   }`}
                 >
-                  {stackRes.is_safe_within_ceiling ? (
+                  {stackRes.verdict_status === "SOLVER_TIMEOUT_UNKNOWN" ? (
+                    <div className="flex items-start gap-2 font-bold text-amber-950">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                      <span>
+                        CHƯA THỂ KẾT LUẬN AN TOÀN ({stackRes.solve_time_ms} ms):{" "}
+                        {stackRes.remediation_vi}
+                      </span>
+                    </div>
+                  ) : stackRes.is_safe_within_ceiling ? (
                     <div className="flex items-center gap-2 font-bold text-emerald-900">
                       <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                       <span>
@@ -631,7 +712,7 @@ export function EnterprisePowerTools({
                       </span>
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <div className="font-extrabold text-purple-950 text-sm">
                         💀 PHÁT HIỆN LỖ HỔNG CHỒNG VOUCHER ({stackRes.solve_time_ms} ms): Tổng hoàn{" "}
                         {formatVnd(stackRes.combined_final_reward_vnd ?? 0)} trên{" "}
@@ -652,6 +733,45 @@ export function EnterprisePowerTools({
                           </span>
                         ))}
                       </div>
+                      {stackRes.witness_transactions &&
+                        stackRes.witness_transactions.length > 0 && (
+                          <div className="rounded-lg border border-purple-200 bg-white p-2.5 space-y-1">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-purple-800">
+                              Kịch bản giao dịch phản ví dụ từ Z3 (đã kiểm chéo Python Oracle):
+                            </div>
+                            {stackRes.witness_transactions.map((tx, idx) => (
+                              <div
+                                key={idx}
+                                className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700"
+                              >
+                                <span className="font-mono font-bold text-slate-900">
+                                  Đơn #{idx + 1}:
+                                </span>
+                                <span>
+                                  Tiền hàng{" "}
+                                  <strong>{formatVnd(tx.gross_amount ?? 0)}</strong>
+                                </span>
+                                {(tx.other_discount ?? 0) > 0 && (
+                                  <span>
+                                    · Giảm Shop{" "}
+                                    <strong>{formatVnd(tx.other_discount ?? 0)}</strong>
+                                  </span>
+                                )}
+                                {(tx.refund_amount ?? 0) > 0 && (
+                                  <span className="text-rose-700 font-semibold">
+                                    · Hoàn trả{" "}
+                                    <strong>{formatVnd(tx.refund_amount ?? 0)}</strong>
+                                  </span>
+                                )}
+                                <span>
+                                  · {STATUS_LABELS[tx.status ?? "SUCCESS"]} ·{" "}
+                                  {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]} ·{" "}
+                                  {CATEGORY_LABELS[tx.category ?? "ECOMMERCE"]}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       <p className="text-slate-800 font-medium">
                         → Khuyến nghị: {stackRes.remediation_vi}
                       </p>

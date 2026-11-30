@@ -649,6 +649,12 @@
   "additionalProperties": false,
   "description": "Complete formal specification (`PromoIR`) of a promotion or cashback policy.",
   "properties": {
+    "compilation_degraded": {
+      "default": false,
+      "description": "Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
+      "title": "Compilation Degraded",
+      "type": "boolean"
+    },
     "campaign_id": {
       "default": "camp-default",
       "description": "Mã định danh chiến dịch.",

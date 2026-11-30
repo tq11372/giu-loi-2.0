@@ -1,0 +1,983 @@
+{
+  "input_file": "blind_eval_25.jsonl",
+  "input_sha256": "f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90",
+  "started_utc": "2026-11-30T09:27:59.156999+00:00",
+  "total_cases": 25,
+  "prefer_llm": true,
+  "requested_gemini_model": "gemini-2.5-flash,gemini-2.5-flash-lite",
+  "max_horizon": 4,
+  "unmodeled_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 10,
+    "tn": 5,
+    "fp": 0,
+    "fn": 10,
+    "precision_pct": 100.0,
+    "recall_pct": 50.0,
+    "f1_pct": 66.67,
+    "false_positive_rate_pct": 0.0
+  },
+  "ambiguity_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 19,
+    "tn": 2,
+    "fp": 0,
+    "fn": 4,
+    "precision_pct": 100.0,
+    "recall_pct": 82.61,
+    "f1_pct": 90.48,
+    "false_positive_rate_pct": 0.0
+  },
+  "z3_bug_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 25,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": null
+  },
+  "cases": [
+    {
+      "case_id": "VN01",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 12410.7,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 34.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN02",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 22581.6,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 81.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN03",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 27389.9,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 35.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN04",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 17592.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 47.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN05",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 22348.5,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 41.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN06",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 24074.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 111.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "VN07",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 15293.6,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 86.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        }
+      ]
+    },
+    {
+      "case_id": "VN08",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 10040.1,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 103.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 503
+        }
+      ]
+    },
+    {
+      "case_id": "VN09",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 2024.8,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 70.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 503
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN10",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 5541.9,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 78.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN11",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1667.8,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 122.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 503
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN12",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 999.0,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 145.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN13",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 15636.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 47.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN14",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 15798.0,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 33.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN15",
+      "engine": "gemini:gemini-2.5-flash",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 9689.0,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 38.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN16",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 805.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 59.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN17",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1152.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 81.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN18",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 15842.0,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 75.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN19",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1094.3,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 48.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN20",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 29287.7,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 30.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": null
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN21",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1756.5,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 39.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN22",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 911.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 46.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": false,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN23",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 939.5,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 60.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN24",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1011.8,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 56.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    },
+    {
+      "case_id": "VN25",
+      "engine": "deterministic-vi-fallback",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1215.0,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 32.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": [
+        {
+          "provider": "gemini:gemini-2.5-flash",
+          "http_status": 429
+        },
+        {
+          "provider": "gemini:gemini-2.5-flash-lite",
+          "http_status": 404
+        }
+      ]
+    }
+  ]
+}

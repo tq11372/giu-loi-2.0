@@ -6,8 +6,7 @@ import hashlib
 import json
 import os
 import uuid
-from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from typing import Annotated, Literal
 
 import z3
@@ -32,6 +31,7 @@ from app.api.schemas import (
     BannerExtractResponse,
     CiGateRequest,
     CiGateResponse,
+    CompilerComparison,
     CreateRegressionCaseRequest,
     HealthCheckResponse,
     ImportLegacyConfigRequest,
@@ -50,7 +50,18 @@ from app.api.schemas import (
     compute_spec_revision_hash,
     compute_text_revision_hash,
 )
+from app.api.security import (
+    CI_GATE_ROLES,
+    REGRESSION_WRITE_ROLES,
+    VERIFY_ROLES,
+    AuthManager,
+    DailyTenantQuotaGuard,
+    TenantContext,
+    apply_security_headers,
+)
+from app.api.state_store import SharedKeyValueStore
 from app.db.models import (
+    CiGateAuditRecord,
     DatabaseManager,
     RegressionTestCaseRecord,
     VerificationRunRecord,
@@ -72,7 +83,7 @@ from app.engine.stacking_verifier import (
 from app.engine.synthesizer import verify_equivalence
 from app.llm.ambiguity import apply_ambiguity_resolutions, detect_ambiguities
 from app.llm.backtranslator import build_roundtrip_backtranslation, render_plain_vi_bullets
-from app.llm.compiler import VietnamesePromoCompiler
+from app.llm.compiler import VietnamesePromoCompiler, compile_deterministic_vi
 from app.llm.legacy_adapter import (
     LegacyConfigImportResult,
     LegacyConfigSample,
@@ -81,6 +92,7 @@ from app.llm.legacy_adapter import (
 )
 from app.llm.orphan_checker import OrphanFinding, check_bidirectional_orphans
 from app.llm.patcher import DualPatchProposal, generate_verified_dual_patch
+from app.llm.persistent_compiler import PersistentPromoCompiler
 from app.llm.providers import LLMProviderError
 from app.llm.vision_banner import (
     ThreeWayBannerVerifyResponse,
@@ -103,28 +115,54 @@ def create_app(
     database_url: str | None = None,
     max_requests_per_min: int | None = None,
     compiler: VietnamesePromoCompiler | None = None,
+    write_api_key: str | None = None,
+    jwt_secret: str | None = None,
+    redis_url: str | None = None,
+    max_llm_calls_per_tenant_day: int | None = None,
 ) -> FastAPI:
-    """Create configured FastAPI instance with isolated DB & hardened Rate Limiter."""
+    """Create configured FastAPI instance with Redis/memory shared state, RBAC, multi-tenancy & OWASP headers."""
     db_manager = DatabaseManager(database_url=database_url)
+    shared_store = SharedKeyValueStore(redis_url=redis_url)
     limit_rpm = max_requests_per_min or int(os.environ.get("RATE_LIMIT_PER_MIN", "180"))
     trust_proxy = os.environ.get("TRUST_PROXY_HEADERS", "false").strip().lower() == "true"
-    limiter = SlidingWindowRateLimiter(max_requests=limit_rpm, window_seconds=60.0)
-    promo_compiler = compiler or VietnamesePromoCompiler()
+    required_write_key = (
+        write_api_key
+        if write_api_key is not None
+        else os.environ.get("GIU_LOI_API_KEY", "").strip()
+    )
+    resolved_jwt_secret = (
+        jwt_secret
+        if jwt_secret is not None
+        else os.environ.get("GIU_LOI_JWT_SECRET", "").strip()
+    )
+    auth_mgr = AuthManager(api_key=required_write_key, jwt_secret=resolved_jwt_secret)
+    limiter = SlidingWindowRateLimiter(
+        max_requests=limit_rpm, window_seconds=60.0, store=shared_store
+    )
+    llm_quota_guard = DailyTenantQuotaGuard(
+        store=shared_store, max_calls_per_tenant_day=max_llm_calls_per_tenant_day
+    )
+    promo_compiler = PersistentPromoCompiler(compiler or VietnamesePromoCompiler(), db_manager)
+    promo_compiler.llm_client.attach_shared_store(shared_store)
     seed_scenarios = build_golden_seed_scenarios()
 
-    verify_cache: OrderedDict[str, tuple[EquivalenceVerificationResult, DualPatchProposal]] = (
-        OrderedDict()
-    )
+    async def provider_budget(request: Request) -> AsyncIterator[None]:
+        tenant = auth_mgr.resolve_context(request, require_auth=False).tenant_id
+        with promo_compiler.llm_client.request_scope(tenant, lambda: llm_quota_guard.reserve_call(tenant)):
+            yield
 
     app = FastAPI(
+        dependencies=[Depends(provider_budget)],
         title="Giữ Lời 2.0 — Neuro-Symbolic Promotion & Policy Verifier API",
-        version="2.1.0",
+        version="2.2.0",
         description=(
             "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) "
             "cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm."
         ),
     )
     app.state.db_manager = db_manager
+    app.state.shared_store = shared_store
+    app.state.auth_manager = auth_mgr
 
     allowed_origins = os.environ.get("CORS_ORIGINS", "*").split(",")
     app.add_middleware(
@@ -136,10 +174,14 @@ def create_app(
     )
 
     @app.middleware("http")
-    async def rate_limit_middleware(
+    async def rate_limit_and_security_headers_middleware(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        is_https = (
+            request.url.scheme == "https"
+            or (trust_proxy and request.headers.get("x-forwarded-proto", "").lower() == "https")
+        )
         if request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/health":
             forwarded = request.headers.get("x-forwarded-for") if trust_proxy else None
             client_ip = (
@@ -149,7 +191,7 @@ def create_app(
             )
             allowed, retry_after = limiter.check_and_record(client_ip)
             if not allowed:
-                return JSONResponse(
+                resp429 = JSONResponse(
                     status_code=429,
                     headers={"Retry-After": str(retry_after)},
                     content={
@@ -159,7 +201,11 @@ def create_app(
                         )
                     },
                 )
-        return await call_next(request)
+                apply_security_headers(resp429, is_https=is_https)
+                return resp429
+        response = await call_next(request)
+        apply_security_headers(response, is_https=is_https)
+        return response
 
     @app.get("/scalar", include_in_schema=False)
     def scalar_docs() -> HTMLResponse:
@@ -201,6 +247,8 @@ def create_app(
             db_ok=db_ok,
             z3_ok=z3_ok,
             z3_version=z3.get_version_string(),
+            state_backend="redis" if shared_store.is_redis else "memory",
+            auth_enforced=auth_mgr.auth_enforced,
             configured_llm_providers=providers,
         )
 
@@ -244,9 +292,20 @@ def create_app(
                 for txt in compiled.unmodeled_clauses
             ]
         )
+        scope = promo_compiler.llm_client.current_request
+        latency = scope.provider_latency_ms if scope and "cache" not in engine else None
+        comparison = None
+        if req.include_comparison:
+            grammar = compile_deterministic_vi(req.promise_text_vi, campaign_id=req.campaign_id)
+            comparison = CompilerComparison(
+                grammar_eligibility=grammar.eligibility, grammar_reward=grammar.reward,
+                grammar_caps_and_lifecycle=grammar.caps_and_lifecycle, provider_latency_ms=latency,
+            )
         return ParseAndAmbiguityResponse(
             compiled_promise_spec=compiled,
             compiler_engine=engine,
+            provider_latency_ms=latency,
+            comparison=comparison,
             promise_text_hash=compute_text_revision_hash(req.promise_text_vi),
             promise_spec_hash=compute_spec_revision_hash(compiled),
             clause_coverage=compiled.clause_coverage,
@@ -312,7 +371,12 @@ def create_app(
             detail="Phải cung cấp `promise_text_vi` hoặc `promise_spec`.",
         )
 
-    def _handle_verify(req: VerifyEquivalenceRequest, db: Session) -> VerifyEquivalenceResponse:
+    def _handle_verify(
+        req: VerifyEquivalenceRequest,
+        ctx: TenantContext,
+        db: Session,
+    ) -> VerifyEquivalenceResponse:
+        auth_mgr.require_role(ctx, VERIFY_ROLES)
         p_spec, engine_used, txt_hash = _resolve_promise_input(
             promise_spec=req.promise_spec,
             promise_text_vi=req.promise_text_vi,
@@ -322,22 +386,32 @@ def create_app(
         p_spec_hash = compute_spec_revision_hash(p_spec)
         c_spec_hash = compute_spec_revision_hash(req.config_spec)
 
+        # Include tenant_id, campaign_id, text hash & interleaved refund mode in shared cache key
         cache_hash = hashlib.sha256(
             json.dumps(
-                {"p": p_spec_hash, "c": c_spec_hash, "h": req.max_horizon},
+                {
+                    "tid": ctx.tenant_id,
+                    "cid": req.campaign_id,
+                    "txt": txt_hash,
+                    "p": p_spec_hash,
+                    "c": c_spec_hash,
+                    "h": req.max_horizon,
+                    "ir": req.allow_interleaved_refunds,
+                },
                 sort_keys=True,
             ).encode("utf-8")
         ).hexdigest()
 
-        cached = verify_cache.get(cache_hash)
-        if cached is not None:
-            verify_cache.move_to_end(cache_hash)
-            ver_res, patch_res = cached
+        cached_payload = shared_store.get_json(f"giuloi:verify:{cache_hash}")
+        if cached_payload is not None:
+            ver_res = EquivalenceVerificationResult.model_validate(cached_payload["ver"])
+            patch_res = DualPatchProposal.model_validate(cached_payload["patch"])
         else:
             ver_res = verify_equivalence(
                 promise_spec=p_spec,
                 config_spec=req.config_spec,
                 max_horizon=req.max_horizon,
+                allow_interleaved_refunds=req.allow_interleaved_refunds,
             )
             patch_res = generate_verified_dual_patch(
                 promise_spec=p_spec,
@@ -345,12 +419,17 @@ def create_app(
                 verification=ver_res,
                 max_horizon=req.max_horizon,
             )
-            verify_cache[cache_hash] = (ver_res, patch_res)
-            if len(verify_cache) > 256:
-                verify_cache.popitem(last=False)
+            shared_store.set_json(
+                f"giuloi:verify:{cache_hash}",
+                {
+                    "ver": ver_res.model_dump(mode="json"),
+                    "patch": patch_res.model_dump(mode="json"),
+                },
+                ttl_seconds=3_600,
+            )
 
         orphans = check_bidirectional_orphans(p_spec, req.config_spec)
-        has_open_clauses = bool(p_spec.unmodeled_clauses) or any(
+        has_open_clauses = p_spec.compilation_degraded or req.config_spec.compilation_degraded or bool(p_spec.unmodeled_clauses) or any(
             cl.tier in (CoverageTier.UNMODELED, CoverageTier.AMBIGUOUS)
             for cl in p_spec.clause_coverage
         )
@@ -358,7 +437,8 @@ def create_app(
         reg_rows = list(
             db.scalars(
                 select(RegressionTestCaseRecord).where(
-                    RegressionTestCaseRecord.campaign_id == req.campaign_id
+                    RegressionTestCaseRecord.tenant_id == ctx.tenant_id,
+                    RegressionTestCaseRecord.campaign_id == req.campaign_id,
                 )
             )
         )
@@ -376,6 +456,7 @@ def create_app(
         now_iso = utc_now_iso()
         response_obj = VerifyEquivalenceResponse(
             run_id=run_id,
+            tenant_id=ctx.tenant_id,
             permalink_path=f"/api/v1/runs/{run_id}",
             created_at_iso=now_iso,
             campaign_id=req.campaign_id,
@@ -398,6 +479,7 @@ def create_app(
             db.add(
                 VerificationRunRecord(
                     run_id=run_id,
+                    tenant_id=ctx.tenant_id,
                     campaign_id=req.campaign_id,
                     created_at_iso=now_iso,
                     is_equivalent=ver_res.is_equivalent,
@@ -416,9 +498,10 @@ def create_app(
         tags=["Fintech Ops Studio"],
     )
     def verify_equivalence_endpoint(
-        req: VerifyEquivalenceRequest, db: DbSession
+        req: VerifyEquivalenceRequest, request: Request, db: DbSession
     ) -> VerifyEquivalenceResponse:
-        return _handle_verify(req, db)
+        ctx = auth_mgr.resolve_context(request, require_auth=False)
+        return _handle_verify(req, ctx, db)
 
     @app.post(
         "/api/v1/verify",
@@ -426,18 +509,22 @@ def create_app(
         tags=["B2B Integration"],
     )
     def verify_short_alias(
-        req: VerifyEquivalenceRequest, db: DbSession
+        req: VerifyEquivalenceRequest, request: Request, db: DbSession
     ) -> VerifyEquivalenceResponse:
-        return _handle_verify(req, db)
+        ctx = auth_mgr.resolve_context(request, require_auth=False)
+        return _handle_verify(req, ctx, db)
 
     @app.get(
         "/api/v1/runs/{run_id}",
         response_model=VerifyEquivalenceResponse,
         tags=["Fintech Ops Studio"],
     )
-    def get_verification_run(run_id: str, db: DbSession) -> VerifyEquivalenceResponse:
+    def get_verification_run(
+        run_id: str, request: Request, db: DbSession
+    ) -> VerifyEquivalenceResponse:
+        ctx = auth_mgr.resolve_context(request, require_auth=False)
         rec = db.get(VerificationRunRecord, run_id)
-        if rec is None:
+        if rec is None or rec.tenant_id != ctx.tenant_id:
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên kiểm chứng.")
         return VerifyEquivalenceResponse.model_validate_json(rec.payload_json)
 
@@ -449,12 +536,16 @@ def create_app(
     def add_regression_test(
         campaign_id: str,
         req: CreateRegressionCaseRequest,
+        request: Request,
         db: DbSession,
     ) -> RegressionCaseDTO:
+        ctx = auth_mgr.resolve_context(request, require_auth=True)
+        auth_mgr.require_role(ctx, REGRESSION_WRITE_ROLES)
         test_id = f"reg-{uuid.uuid4().hex[:8]}"
         now_iso = utc_now_iso()
         rec = RegressionTestCaseRecord(
             test_id=test_id,
+            tenant_id=ctx.tenant_id,
             campaign_id=campaign_id,
             title=req.title,
             source_direction=req.source_direction,
@@ -474,21 +565,41 @@ def create_app(
         response_model=RegressionSuiteResponse,
         tags=["Regression & CI/CD"],
     )
-    def get_regression_suite(campaign_id: str, db: DbSession) -> RegressionSuiteResponse:
+    def get_regression_suite(
+        campaign_id: str, request: Request, db: DbSession
+    ) -> RegressionSuiteResponse:
+        ctx = auth_mgr.resolve_context(request, require_auth=False)
         rows = list(
             db.scalars(
                 select(RegressionTestCaseRecord).where(
-                    RegressionTestCaseRecord.campaign_id == campaign_id
+                    RegressionTestCaseRecord.tenant_id == ctx.tenant_id,
+                    RegressionTestCaseRecord.campaign_id == campaign_id,
                 )
             )
         )
         dtos = [record_to_dto(r) for r in rows]
+        latest_run = db.scalar(
+            select(VerificationRunRecord)
+            .where(
+                VerificationRunRecord.tenant_id == ctx.tenant_id,
+                VerificationRunRecord.campaign_id == campaign_id,
+            )
+            .order_by(VerificationRunRecord.created_at_iso.desc())
+        )
+        default_spec: CampaignSpec | None = None
+        if latest_run is not None:
+            try:
+                default_spec = VerifyEquivalenceResponse.model_validate_json(
+                    latest_run.payload_json
+                ).config_spec
+            except Exception:
+                default_spec = None
         return RegressionSuiteResponse(
             campaign_id=campaign_id,
             cases=dtos,
-            pytest_code=render_pytest_suite_code(campaign_id, dtos),
-            junit5_java_code=render_junit5_java_code(campaign_id, dtos),
-            go_test_code=render_go_test_code(campaign_id, dtos),
+            pytest_code=render_pytest_suite_code(campaign_id, dtos, default_spec=default_spec),
+            junit5_java_code=render_junit5_java_code(campaign_id, dtos, default_spec=default_spec),
+            go_test_code=render_go_test_code(campaign_id, dtos, default_spec=default_spec),
             postman_collection_json=render_postman_collection_json(campaign_id, dtos),
         )
 
@@ -496,9 +607,13 @@ def create_app(
         "/api/v1/campaigns/{campaign_id}/regression-tests/{test_id}",
         tags=["Regression & CI/CD"],
     )
-    def delete_regression_test(campaign_id: str, test_id: str, db: DbSession) -> dict[str, str]:
+    def delete_regression_test(
+        campaign_id: str, test_id: str, request: Request, db: DbSession
+    ) -> dict[str, str]:
+        ctx = auth_mgr.resolve_context(request, require_auth=True)
+        auth_mgr.require_role(ctx, REGRESSION_WRITE_ROLES)
         rec = db.get(RegressionTestCaseRecord, test_id)
-        if rec is None or rec.campaign_id != campaign_id:
+        if rec is None or rec.campaign_id != campaign_id or rec.tenant_id != ctx.tenant_id:
             raise HTTPException(status_code=404, detail="Không tìm thấy bài kiểm thử hồi quy.")
         db.delete(rec)
         db.commit()
@@ -512,8 +627,11 @@ def create_app(
     def run_campaign_ci_gate(
         campaign_id: str,
         req: CiGateRequest,
+        request: Request,
         db: DbSession,
     ) -> CiGateResponse:
+        ctx = auth_mgr.resolve_context(request, require_auth=True)
+        auth_mgr.require_role(ctx, CI_GATE_ROLES)
         p_spec, eng_used, txt_hash = _resolve_promise_input(
             promise_spec=req.promise_spec,
             promise_text_vi=req.promise_text_vi,
@@ -524,11 +642,13 @@ def create_app(
             promise_spec=p_spec,
             config_spec=req.candidate_config_spec,
             max_horizon=req.max_horizon,
+            allow_interleaved_refunds=req.allow_interleaved_refunds,
         )
         rows = list(
             db.scalars(
                 select(RegressionTestCaseRecord).where(
-                    RegressionTestCaseRecord.campaign_id == campaign_id
+                    RegressionTestCaseRecord.tenant_id == ctx.tenant_id,
+                    RegressionTestCaseRecord.campaign_id == campaign_id,
                 )
             )
         )
@@ -543,7 +663,12 @@ def create_app(
         has_ambiguous = any(cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage)
 
         gate: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
-        if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
+        if p_spec.compilation_degraded or req.candidate_config_spec.compilation_degraded:
+            gate = "REVIEW_REQUIRED"
+            reason = "AI chưa xác nhận được thể lệ. Người phụ trách cần kiểm tra bản biên dịch dự phòng."
+            if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
+                reason += " Bản đối chiếu có sai lệch tiền hoặc có bài hồi quy trượt."
+        elif ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
             gate = "BLOCK_RELEASE"
             reason = (
                 "CHẶN PHÁT HÀNH: Phát hiện phản ví dụ lệch tiền hoặc trượt bài test hồi quy."
@@ -567,13 +692,41 @@ def create_app(
                 f"và vượt qua {passed_cnt}/{len(outcomes)} bài test hồi quy."
             )
 
+        # When authenticated via signed JWT, lock `verified_reviewer` to the token's identity
+        verified_reviewer = (
+            f"{ctx.user_id} ({ctx.role.value})"
+            if ctx.auth_mode == "BEARER_JWT"
+            else (req.reviewer_id or "").strip()
+        )
+        p_hash = compute_spec_revision_hash(p_spec)
+        c_hash = compute_spec_revision_hash(req.candidate_config_spec)
+        audit_id = f"ci-{uuid.uuid4().hex[:12]}"
+        db.add(
+            CiGateAuditRecord(
+                audit_id=audit_id,
+                tenant_id=ctx.tenant_id,
+                campaign_id=campaign_id,
+                created_at_iso=utc_now_iso(),
+                gate_decision=gate,
+                promise_spec_hash=p_hash,
+                config_spec_hash=c_hash,
+                acknowledged_unmodeled=req.acknowledged_unmodeled_clauses,
+                reviewer_id=verified_reviewer,
+                reason_vi=reason,
+            )
+        )
+        db.commit()
+
         return CiGateResponse(
+            audit_id=audit_id,
+            tenant_id=ctx.tenant_id,
+            verified_reviewer=verified_reviewer,
             gate_decision=gate,
             gate_reason_vi=reason,
             compiler_engine_used=eng_used,
             promise_text_hash=txt_hash,
-            promise_spec_hash=compute_spec_revision_hash(p_spec),
-            config_spec_hash=compute_spec_revision_hash(req.candidate_config_spec),
+            promise_spec_hash=p_hash,
+            config_spec_hash=c_hash,
             is_formally_equivalent=ver.is_equivalent,
             has_unmodeled_clauses=has_unmodeled,
             has_unresolved_ambiguity=has_ambiguous,
@@ -605,6 +758,7 @@ def create_app(
             planned_tx=req.planned_tx,
             prior_transactions=req.prior_transactions,
             max_topup_vnd=req.max_topup_vnd,
+            allowed_user_sources=req.allowed_user_sources,
         )
         return ShopperApiResponse(compiled_spec=spec, compiler_engine=engine, result=res)
 
@@ -653,6 +807,7 @@ def create_app(
             customer=req.customer,
             shipping_fee_per_order_vnd=req.shipping_fee_per_order_vnd,
             checkout_minute=req.checkout_minute,
+            allowed_user_sources=req.allowed_user_sources,
         )
 
     @app.get(
@@ -698,6 +853,7 @@ def create_app(
             campaigns=req.campaigns,
             max_subsidy_bps=req.max_subsidy_bps,
             max_horizon=req.max_horizon,
+            max_external_discount_bps=req.max_external_discount_bps,
         )
 
     @app.post(

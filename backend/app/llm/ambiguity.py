@@ -15,7 +15,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.engine.synthesizer import are_specs_distinguishable
+from app.engine.synthesizer import are_specs_distinguishable, compute_required_min_horizon
+from app.llm.segmenter import conflicting_customer_clause
 from app.schema.promo_ir import (
     AmountBasis,
     CampaignSpec,
@@ -37,7 +38,7 @@ class AmbiguityOption(BaseModel):
 
     option_id: str = Field(description="Mã lựa chọn ('A' hoặc 'B').")
     label_vi: str = Field(description="Mô tả ngắn gọn bằng ngôn ngữ nghiệp vụ.")
-    payout_in_example_vnd: int = Field(ge=0, description="Số tiền khách nhận ở ví dụ đối chứng.")
+    payout_in_example_vnd: int | None = Field(ge=0, description="Số tiền nếu có ví dụ đối chứng.")
     resolved_spec: CampaignSpec = Field(
         description="Bản đặc tả CampaignSpec nếu người phụ trách chọn phương án này."
     )
@@ -90,6 +91,17 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     lower = text.lower()
 
     candidates: list[tuple[str, str, str, CampaignSpec, str, CampaignSpec, str]] = []
+    conflict = conflicting_customer_clause(text)
+    if conflict:
+        new_only = base_spec.model_copy(deep=True)
+        new_only.eligibility.require_new_user = True
+        returning_allowed = base_spec.model_copy(deep=True)
+        returning_allowed.eligibility.require_new_user = False
+        candidates.append((
+            "CONFLICT_USER_ELIGIBILITY", "Khách cũ có được dùng không?", conflict.group(),
+            new_only, "Không, chỉ áp dụng cho khách mới.",
+            returning_allowed, "Có, khách đã mua cũng được dùng.",
+        ))
 
     # Pattern 1: "đơn đầu tiên từ/đạt X" without explicit failure-burn clarification
     has_first_order_phrase = bool(re.search(r"(?:đơn|giao\s+dịch)\s+(?:hàng\s+)?đầu\s+tiên", lower))
@@ -148,7 +160,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     explicit_basis = bool(
         re.search(
             r"thực\s+trả|sau\s+(?:khi\s+trừ\s+)?giảm\s+giá|trước\s+khi\s+trừ"
-            r"|tổng\s+giá\s+trị\s+sản\s+phẩm|tạm\s+tính",
+            r"|tổng\s+giá\s+trị\s+sản\s+phẩm|tạm\s+tính"
+            r"|bao\s+gồm\s+(?:cả\s+)?phí\s+(?:giao\s+hàng|ship|vận\s+chuyển)",
             lower,
         )
     )
@@ -265,12 +278,13 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             )
         )
 
-    # Pattern 8: Fractional percentage reward (e.g. 7.5%, 12.5%) without rounding specification
+    # Pattern 8: Any percentage reward (<100%) without explicit rounding specification
+    # Even integer rates like 5% or 15% produce .5 VND fractional remainders on real VND prices!
     if (
         base_spec.reward.reward_type.value == "PERCENTAGE"
         and "làm tròn" not in lower
         and base_spec.reward.rate_bps > 0
-        and (base_spec.reward.rate_bps % 100 != 0)
+        and (base_spec.reward.rate_bps % 10_000 != 0)
     ):
         spec_floor = base_spec.model_copy(deep=True)
         spec_floor.reward.rounding_mode = RoundingMode.FLOOR
@@ -292,9 +306,10 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     ambiguous_clause_ids: set[str] = set()
 
     for idx, (code, q_vi, kw_hint, sp_a, lbl_a, sp_b, lbl_b) in enumerate(candidates, start=1):
-        # MANDATORY Z3 MATHEMATICAL FILTER: prove Option A != Option B!
-        witness = are_specs_distinguishable(sp_a, sp_b, max_horizon=3)
-        if witness is None:
+        # MANDATORY Z3 MATHEMATICAL FILTER: prove Option A != Option B with sufficient horizon!
+        req_k = max(3, min(6, compute_required_min_horizon(sp_a, sp_b)))
+        witness = are_specs_distinguishable(sp_a, sp_b, max_horizon=req_k)
+        if witness is None and code != "CONFLICT_USER_ELIGIBILITY":
             continue
 
         # Locate best matching clause for yellow highlighting
@@ -316,8 +331,10 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
                 excerpt = first_formal.text
                 ambiguous_clause_ids.add(first_formal.clause_id)
 
-        payout_a = witness.promise_trace.total_final_reward
-        payout_b = witness.config_trace.total_final_reward
+        payout_a = witness.promise_trace.total_final_reward if witness else None
+        payout_b = witness.config_trace.total_final_reward if witness else None
+        scenario = (_format_witness_scenario_vi(witness) if witness else
+                    "Hai câu quy định khác nhau về quyền dùng mã của khách đã mua.")
 
         questions.append(
             AmbiguityQuestion(
@@ -326,7 +343,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
                 clause_id=matched_clause_id,
                 source_excerpt=excerpt,
                 question_vi=q_vi,
-                concrete_scenario_vi=_format_witness_scenario_vi(witness),
+                concrete_scenario_vi=scenario,
                 option_a=AmbiguityOption(
                     option_id="A",
                     label_vi=lbl_a,
@@ -366,6 +383,7 @@ def apply_ambiguity_resolutions(
     resolved_clause_ids: set[str] = set()
     still_unresolved_clause_ids: set[str] = set()
 
+    resolved_by_code: dict[str, tuple[str, CampaignSpec]] = {}
     for q in questions:
         choice = resolutions.get(q.ambiguity_id)
         if choice not in ("A", "B"):
@@ -374,9 +392,26 @@ def apply_ambiguity_resolutions(
             continue
 
         chosen_spec = q.option_a.resolved_spec if choice == "A" else q.option_b.resolved_spec
-        code = q.pattern_code
-        if code in ("AMB_FIRST_ORDER_SCOPE", "AMB_CANCELLED_FIRST_ORDER"):
-            updated.eligibility.order_sequence_mode = chosen_spec.eligibility.order_sequence_mode
+        resolved_by_code[q.pattern_code] = (choice, chosen_spec)
+        if q.clause_id:
+            resolved_clause_ids.add(q.clause_id)
+
+    # Reconcile `AMB_FIRST_ORDER_SCOPE` and `AMB_CANCELLED_FIRST_ORDER` cleanly without overwrite!
+    # If Q1 chose `FIRST_QUALIFYING` ("B") and Q2 chose "A" (cancelled order does NOT burn),
+    # `FIRST_QUALIFYING` ALREADY ignores cancelled orders, so preserve `FIRST_QUALIFYING`.
+    if "AMB_FIRST_ORDER_SCOPE" in resolved_by_code:
+        _, sp_scope = resolved_by_code["AMB_FIRST_ORDER_SCOPE"]
+        updated.eligibility.order_sequence_mode = sp_scope.eligibility.order_sequence_mode
+    if "AMB_CANCELLED_FIRST_ORDER" in resolved_by_code:
+        c_choice, sp_cancel = resolved_by_code["AMB_CANCELLED_FIRST_ORDER"]
+        if c_choice == "B":
+            updated.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_ATTEMPTED_TX
+        elif "AMB_FIRST_ORDER_SCOPE" not in resolved_by_code:
+            updated.eligibility.order_sequence_mode = sp_cancel.eligibility.order_sequence_mode
+
+    for code, (_, chosen_spec) in resolved_by_code.items():
+        if code == "CONFLICT_USER_ELIGIBILITY":
+            updated.eligibility.require_new_user = chosen_spec.eligibility.require_new_user
         elif code == "AMB_THRESHOLD_BASIS_DISCOUNT":
             updated.eligibility.threshold_basis = chosen_spec.eligibility.threshold_basis
         elif code == "AMB_TIME_REFERENCE_FLASH_SALE":
@@ -393,9 +428,6 @@ def apply_ambiguity_resolutions(
             )
         elif code == "AMB_PERCENTAGE_ROUNDING":
             updated.reward.rounding_mode = chosen_spec.reward.rounding_mode
-
-        if q.clause_id:
-            resolved_clause_ids.add(q.clause_id)
 
     for i, cl in enumerate(updated.clause_coverage):
         if (

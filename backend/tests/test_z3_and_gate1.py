@@ -65,7 +65,7 @@ def valid_tx_history_st(draw: st.DrawFn) -> list[TxEvent]:
 
     for idx in range(1, k + 1):
         if idx > 1:
-            cur_abs_min += draw(st.integers(min_value=0, max_value=1500))
+            cur_abs_min += draw(st.one_of(st.integers(0, 20), st.integers(0, 1500)))
         c_day = min(30, cur_abs_min // 1440)
         c_min = cur_abs_min % 1440
 
@@ -83,16 +83,20 @@ def valid_tx_history_st(draw: st.DrawFn) -> list[TxEvent]:
         if status == TxStatus.CANCELLED:
             lag = 0
             refund = 0
+            ref_lag = 0
         elif status == TxStatus.SUCCESS:
             lag = draw(st.sampled_from([0, 2, 15, 65]))
             refund = 0
+            ref_lag = 0
         elif status == TxStatus.REFUNDED_FULL:
             lag = draw(st.sampled_from([0, 5]))
             refund = net_merch
+            ref_lag = draw(st.sampled_from([0, 15, 120, 1440]))
         else:
             # REFUNDED_PARTIAL requires net_merch >= 2 (guaranteed since gross - disc >= 1000)
             lag = draw(st.sampled_from([0, 10]))
             refund = draw(st.integers(min_value=1, max_value=net_merch - 1))
+            ref_lag = draw(st.sampled_from([0, 30, 360]))
 
         events.append(
             TxEvent(
@@ -109,6 +113,7 @@ def valid_tx_history_st(draw: st.DrawFn) -> list[TxEvent]:
                 has_other_promo=draw(st.booleans()),
                 status=status,
                 refund_amount=refund,
+                refund_lag_minutes=ref_lag,
             )
         )
     return events

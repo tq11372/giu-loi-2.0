@@ -485,31 +485,50 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
         )
 
     # Reward formula
+    explicit_reward_type = ""
     if "rewardType" in flat and isinstance(flat["rewardType"], str):
+        explicit_reward_type = flat["rewardType"].strip().upper()
         consumed.add("rewardType")
-    if "cashbackRate" in flat and isinstance(flat["cashbackRate"], (int, float)):
+
+    has_positive_rate = False
+    if "cashbackRate" in flat and isinstance(flat["cashbackRate"], (int, float)) and not isinstance(flat["cashbackRate"], bool):
         raw_rate = float(flat["cashbackRate"])
-        # Convert 0.10 -> 1000 bps; 10 -> 1000 bps; 1000 -> 1000 bps
-        if raw_rate <= 1.0:
+        # Disambiguate cleanly:
+        # - 0 < raw_rate < 1.0  -> decimal ratio (e.g. 0.10 -> 10% = 1000 bps)
+        # - 1.0 <= raw_rate <= 100.0 -> percentage (e.g. 1 -> 1% = 100 bps, 10 -> 10% = 1000 bps)
+        # - raw_rate > 100.0 -> basis points directly (e.g. 1000 -> 1000 bps)
+        if 0.0 < raw_rate < 1.0:
             bps = int(round(raw_rate * 10_000))
-        elif raw_rate <= 100.0:
+        elif 1.0 <= raw_rate <= 100.0:
             bps = int(round(raw_rate * 100))
-        else:
+        elif raw_rate > 100.0:
             bps = int(round(raw_rate))
-        rw.reward_type = RewardType.PERCENTAGE
-        rw.rate_bps = max(0, min(10_000, bps))
-        rw.rounding_mode = RoundingMode.FLOOR
-        mark(
-            "cashbackRate",
-            flat["cashbackRate"],
-            "reward.rate_bps",
-            rw.rate_bps,
-            f"Chuyển đổi tỷ lệ thực sang số nguyên {rw.rate_bps} basis points ({rw.rate_bps / 100:g}%)",
-        )
+        else:
+            bps = 0
+        if bps > 0:
+            has_positive_rate = True
+            rw.reward_type = RewardType.PERCENTAGE
+            rw.rate_bps = max(0, min(10_000, bps))
+            rw.rounding_mode = RoundingMode.FLOOR
+            mark(
+                "cashbackRate",
+                flat["cashbackRate"],
+                "reward.rate_bps",
+                rw.rate_bps,
+                f"Chuyển đổi tỷ lệ sang số nguyên {rw.rate_bps} basis points ({rw.rate_bps / 100:g}%)",
+            )
+        else:
+            consumed.add("cashbackRate")
+
     for fix_k in ("cashbackAmount", "fixedCashback", "discountAmount"):
         if fix_k in flat:
+            parsed_fix = max(0, _to_int(flat[fix_k], 0))
+            # NEVER let a placeholder `cashbackAmount: 0` overwrite a configured `cashbackRate > 0`!
+            if has_positive_rate and parsed_fix == 0 and explicit_reward_type != "FIXED":
+                consumed.add(fix_k)
+                break
             rw.reward_type = RewardType.FIXED
-            rw.fixed_amount = max(0, _to_int(flat[fix_k], 0))
+            rw.fixed_amount = parsed_fix
             mark(
                 fix_k,
                 flat[fix_k],

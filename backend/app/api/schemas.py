@@ -19,9 +19,13 @@ from app.llm.patcher import DualPatchProposal
 from app.llm.vision_banner import BannerVisionExtractedPayload
 from app.schema.promo_ir import (
     CampaignSpec,
+    CapAndLifecyclePolicy,
     ClauseCoverageItem,
     CustomerProfile,
+    EligibilityRule,
     EquivalenceVerificationResult,
+    PaymentSource,
+    RewardFormula,
     TxEvent,
     normalize_nfc,
 )
@@ -34,6 +38,7 @@ def compute_spec_revision_hash(spec: CampaignSpec) -> str:
         "reward": spec.reward.model_dump(mode="json"),
         "caps_and_lifecycle": spec.caps_and_lifecycle.model_dump(mode="json"),
         "unmodeled_clauses": spec.unmodeled_clauses,
+        "compilation_degraded": spec.compilation_degraded,
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
@@ -52,6 +57,8 @@ class HealthCheckResponse(BaseModel):
     db_ok: bool
     z3_ok: bool
     z3_version: str
+    state_backend: Literal["redis", "memory"] = "memory"
+    auth_enforced: bool = False
     configured_llm_providers: list[str]
 
 
@@ -62,6 +69,14 @@ class ParseAndAmbiguityRequest(BaseModel):
     config_spec: CampaignSpec | None = None
     campaign_id: str = Field(default="camp-studio", max_length=80)
     prefer_llm: bool = True
+    include_comparison: bool = False
+
+
+class CompilerComparison(BaseModel):
+    grammar_eligibility: EligibilityRule
+    grammar_reward: RewardFormula
+    grammar_caps_and_lifecycle: CapAndLifecyclePolicy
+    provider_latency_ms: float | None = None
 
 
 class ParseAndAmbiguityResponse(BaseModel):
@@ -69,6 +84,8 @@ class ParseAndAmbiguityResponse(BaseModel):
 
     compiled_promise_spec: CampaignSpec
     compiler_engine: str
+    provider_latency_ms: float | None = None
+    comparison: CompilerComparison | None = None
     promise_text_hash: str
     promise_spec_hash: str
     clause_coverage: list[ClauseCoverageItem]
@@ -100,6 +117,7 @@ class VerifyEquivalenceRequest(BaseModel):
     config_spec: CampaignSpec
     campaign_id: str = Field(default="camp-studio", max_length=80)
     max_horizon: Annotated[int, Field(ge=1, le=6)] = 4
+    allow_interleaved_refunds: bool = False
     prefer_llm: bool = True
     persist_run: bool = True
     input_source_mode: Literal["PRESET_CURATED_IR", "LIVE_TEXT_COMPILER"] = "LIVE_TEXT_COMPILER"
@@ -110,6 +128,7 @@ class VerifyEquivalenceResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     run_id: str
+    tenant_id: str = "default"
     permalink_path: str
     created_at_iso: str
     campaign_id: str
@@ -156,13 +175,22 @@ class CiGateRequest(BaseModel):
     promise_text_vi: str | None = Field(default=None, max_length=8_000)
     candidate_config_spec: CampaignSpec
     max_horizon: Annotated[int, Field(ge=1, le=6)] = 4
+    allow_interleaved_refunds: bool = False
     prefer_llm: bool = True
     acknowledged_unmodeled_clauses: bool = False
+    reviewer_id: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Định danh người duyệt ký xác nhận mệnh đề màu cam (ghi vào Audit Log).",
+    )
 
 
 class CiGateResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    audit_id: str = ""
+    tenant_id: str = "default"
+    verified_reviewer: str = ""
     gate_decision: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
     gate_reason_vi: str = ""
     compiler_engine_used: str = "provided-spec"
@@ -187,6 +215,7 @@ class ShopperCheckRequest(BaseModel):
     planned_tx: TxEvent
     prior_transactions: list[TxEvent] = Field(default_factory=list, max_length=4)
     max_topup_vnd: Annotated[int, Field(ge=0, le=2_000_000)] = 200_000
+    allowed_user_sources: list[PaymentSource] | None = None
     prefer_llm: bool = True
 
 
@@ -210,6 +239,7 @@ class StackingVerifyRequest(BaseModel):
     campaigns: list[StackableCampaignEntry] = Field(min_length=2, max_length=6)
     max_subsidy_bps: Annotated[int, Field(ge=100, le=10_000)] = 3_000
     max_horizon: Annotated[int, Field(ge=1, le=3)] = 2
+    max_external_discount_bps: Annotated[int, Field(ge=0, le=9_000)] = 5_000
 
 
 class MultiVoucherSplitRequest(BaseModel):
@@ -221,13 +251,15 @@ class MultiVoucherSplitRequest(BaseModel):
     customer: CustomerProfile = Field(default_factory=CustomerProfile)
     shipping_fee_per_order_vnd: Annotated[int, Field(ge=0, le=500_000)] = 15_000
     checkout_minute: Annotated[int, Field(ge=0, le=1439)] = 730
+    allowed_user_sources: list[PaymentSource] | None = None
     prefer_llm: bool = False
 
 
 class BannerExtractRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    image_base64: str = Field(min_length=16)
+    # Max ~4 MB binary image encoded in base64 (prevents memory/LLM DoS)
+    image_base64: str = Field(min_length=16, max_length=5_500_000)
     mime_type: str = Field(default="image/png", max_length=60)
     fallback_ocr_text_vi: str | None = Field(default=None, max_length=4_000)
 
@@ -242,7 +274,7 @@ class BannerExtractResponse(BaseModel):
 class ThreeWayBannerVerifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    image_base64: str = Field(min_length=16)
+    image_base64: str = Field(min_length=16, max_length=5_500_000)
     mime_type: str = Field(default="image/png", max_length=60)
     config_spec: CampaignSpec
     detailed_terms_text_vi: str | None = Field(default=None, max_length=8_000)

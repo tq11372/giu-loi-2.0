@@ -3,7 +3,7 @@
   "info": {
     "title": "Giữ Lời 2.0 — Neuro-Symbolic Promotion & Policy Verifier API",
     "description": "Nền tảng Kiểm chứng Tương đương Ngữ nghĩa – Toán học (Structured LLM + Z3 SMT Solver) cho Đội ngũ Vận hành Fintech & Trợ lý Mua sắm.",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -834,10 +834,17 @@
             "description": "Mô tả ngắn gọn bằng ngôn ngữ nghiệp vụ."
           },
           "payout_in_example_vnd": {
-            "type": "integer",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Payout In Example Vnd",
-            "description": "Số tiền khách nhận ở ví dụ đối chứng."
+            "description": "Số tiền nếu có ví dụ đối chứng."
           },
           "resolved_spec": {
             "$ref": "#/components/schemas/CampaignSpec",
@@ -923,6 +930,7 @@
         "properties": {
           "image_base64": {
             "type": "string",
+            "maxLength": 5500000,
             "minLength": 16,
             "title": "Image Base64"
           },
@@ -1166,6 +1174,12 @@
       },
       "CampaignSpec": {
         "properties": {
+          "compilation_degraded": {
+            "type": "boolean",
+            "title": "Compilation Degraded",
+            "description": "Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
+            "default": false
+          },
           "campaign_id": {
             "type": "string",
             "maxLength": 80,
@@ -1407,6 +1421,11 @@
             "title": "Max Horizon",
             "default": 4
           },
+          "allow_interleaved_refunds": {
+            "type": "boolean",
+            "title": "Allow Interleaved Refunds",
+            "default": false
+          },
           "prefer_llm": {
             "type": "boolean",
             "title": "Prefer Llm",
@@ -1416,6 +1435,19 @@
             "type": "boolean",
             "title": "Acknowledged Unmodeled Clauses",
             "default": false
+          },
+          "reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Id",
+            "description": "Định danh người duyệt ký xác nhận mệnh đề màu cam (ghi vào Audit Log)."
           }
         },
         "additionalProperties": false,
@@ -1427,6 +1459,21 @@
       },
       "CiGateResponse": {
         "properties": {
+          "audit_id": {
+            "type": "string",
+            "title": "Audit Id",
+            "default": ""
+          },
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id",
+            "default": "default"
+          },
+          "verified_reviewer": {
+            "type": "string",
+            "title": "Verified Reviewer",
+            "default": ""
+          },
           "gate_decision": {
             "type": "string",
             "enum": [
@@ -1606,6 +1653,37 @@
         ],
         "title": "ComparisonOp",
         "description": "Threshold comparison operator (`>=` vs `>`)."
+      },
+      "CompilerComparison": {
+        "properties": {
+          "grammar_eligibility": {
+            "$ref": "#/components/schemas/EligibilityRule"
+          },
+          "grammar_reward": {
+            "$ref": "#/components/schemas/RewardFormula"
+          },
+          "grammar_caps_and_lifecycle": {
+            "$ref": "#/components/schemas/CapAndLifecyclePolicy"
+          },
+          "provider_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "grammar_eligibility",
+          "grammar_reward",
+          "grammar_caps_and_lifecycle"
+        ],
+        "title": "CompilerComparison"
       },
       "CounterexampleWitness": {
         "properties": {
@@ -2236,6 +2314,20 @@
             "type": "string",
             "title": "Z3 Version"
           },
+          "state_backend": {
+            "type": "string",
+            "enum": [
+              "redis",
+              "memory"
+            ],
+            "title": "State Backend",
+            "default": "memory"
+          },
+          "auth_enforced": {
+            "type": "boolean",
+            "title": "Auth Enforced",
+            "default": false
+          },
           "configured_llm_providers": {
             "items": {
               "type": "string"
@@ -2378,6 +2470,16 @@
             "type": "boolean",
             "title": "Is Safe Within Ceiling"
           },
+          "verdict_status": {
+            "type": "string",
+            "enum": [
+              "SAFE_WITHIN_K",
+              "BREACH_FOUND",
+              "SOLVER_TIMEOUT_UNKNOWN"
+            ],
+            "title": "Verdict Status",
+            "default": "SAFE_WITHIN_K"
+          },
           "is_negative_margin_exploit": {
             "type": "boolean",
             "title": "Is Negative Margin Exploit"
@@ -2507,6 +2609,20 @@
             "minimum": 0.0,
             "title": "Checkout Minute",
             "default": 730
+          },
+          "allowed_user_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PaymentSource"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed User Sources"
           },
           "prefer_llm": {
             "type": "boolean",
@@ -2689,6 +2805,11 @@
             "type": "boolean",
             "title": "Prefer Llm",
             "default": true
+          },
+          "include_comparison": {
+            "type": "boolean",
+            "title": "Include Comparison",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -2706,6 +2827,27 @@
           "compiler_engine": {
             "type": "string",
             "title": "Compiler Engine"
+          },
+          "provider_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Latency Ms"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompilerComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "promise_text_hash": {
             "type": "string",
@@ -3321,6 +3463,20 @@
             "title": "Max Topup Vnd",
             "default": 200000
           },
+          "allowed_user_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PaymentSource"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed User Sources"
+          },
           "prefer_llm": {
             "type": "boolean",
             "title": "Prefer Llm",
@@ -3485,6 +3641,13 @@
             "minimum": 1.0,
             "title": "Max Horizon",
             "default": 2
+          },
+          "max_external_discount_bps": {
+            "type": "integer",
+            "maximum": 9000.0,
+            "minimum": 0.0,
+            "title": "Max External Discount Bps",
+            "default": 5000
           }
         },
         "additionalProperties": false,
@@ -3498,6 +3661,7 @@
         "properties": {
           "image_base64": {
             "type": "string",
+            "maxLength": 5500000,
             "minLength": 16,
             "title": "Image Base64"
           },
@@ -3802,6 +3966,16 @@
             "default": 0,
             "vi_group": "Vòng đời đơn",
             "vi_label": "Số tiền hoàn trả (VNĐ)"
+          },
+          "refund_lag_minutes": {
+            "type": "integer",
+            "maximum": 43200.0,
+            "minimum": 0.0,
+            "title": "Refund Lag Minutes",
+            "description": "Độ trễ (phút) từ lúc thanh toán đến lúc hoàn trả hoàn tất (0 = hoàn ngay sau thanh toán; >0 cho phép mô phỏng hoàn tiền xen kẽ giữa các đơn).",
+            "default": 0,
+            "vi_group": "Vòng đời đơn",
+            "vi_label": "Độ trễ hoàn tiền (phút)"
           }
         },
         "additionalProperties": false,
@@ -3963,6 +4137,11 @@
             "title": "Max Horizon",
             "default": 4
           },
+          "allow_interleaved_refunds": {
+            "type": "boolean",
+            "title": "Allow Interleaved Refunds",
+            "default": false
+          },
           "prefer_llm": {
             "type": "boolean",
             "title": "Prefer Llm",
@@ -4005,6 +4184,11 @@
           "run_id": {
             "type": "string",
             "title": "Run Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id",
+            "default": "default"
           },
           "permalink_path": {
             "type": "string",

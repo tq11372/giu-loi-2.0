@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from typing import Annotated
+from typing import Annotated, Literal
 
 import z3
 from pydantic import BaseModel, ConfigDict, Field
@@ -82,6 +82,9 @@ class MultiCampaignStackingResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_safe_within_ceiling: bool
+    verdict_status: Literal["SAFE_WITHIN_K", "BREACH_FOUND", "SOLVER_TIMEOUT_UNKNOWN"] = (
+        "SAFE_WITHIN_K"
+    )
     is_negative_margin_exploit: bool
     max_subsidy_bps: int = Field(ge=100, le=10_000)
     solve_time_ms: float = Field(ge=0.0)
@@ -175,13 +178,25 @@ def verify_multi_campaign_stacking(
     max_subsidy_bps: Annotated[int, Field(ge=100, le=10_000)] = 3000,
     max_horizon: Annotated[int, Field(ge=1, le=3)] = 2,
     optimize_timeout_ms: int = 120,
+    solver_timeout_ms: int = 2_000,
+    max_external_discount_bps: int = 5_000,
 ) -> MultiCampaignStackingResult:
-    """Prove safety or synthesize a minimal stacking/subsidy-breach witness via Z3."""
+    """Prove safety or synthesize a minimal stacking/subsidy-breach witness via Z3.
+
+    Soundness & Realism Guards:
+    - Enforces an explicit `solver_timeout_ms` on `z3.Solver`; if ANY horizon hits `z3.unknown`,
+      returns `verdict_status="SOLVER_TIMEOUT_UNKNOWN"` and `is_safe_within_ceiling=False`
+      (NEVER falsely claims Z3 proved safety on timeout!).
+    - Bounds unrealistic pre-checkout external shop vouchers (`other_discount * 10_000 <=
+      gross_amount * max_external_discount_bps`, default 50%) so witnesses expose genuine
+      campaign stacking or partial-refund exploits instead of artificial 99.9% shop-voucher traps.
+    """
     t0 = time.perf_counter()
     if len(campaigns) < 2:
         raise ValueError("Cần tối thiểu 2 chiến dịch để kiểm tra xung đột chồng chéo.")
 
     cancelled_code = enum_to_code(TxStatus.CANCELLED, STATUS_ORDER)
+    saw_timeout_unknown = False
 
     for k in range(1, max_horizon + 1):
         world = SymbolicWorld(horizon=k, prefix=f"stk_k{k}")
@@ -194,6 +209,12 @@ def verify_multi_campaign_stacking(
         active_count = world.count_bools(use_flags)
 
         stacking_rules: list[z3.BoolRef] = [active_count >= world.ival(2)]
+
+        # Bound unrealistic external shop discounts (e.g. <= 50% of gross) in pure QF_LIA
+        for tx in world.txs:
+            stacking_rules.append(
+                tx.other_discount * 10_000 <= tx.gross_amount * max_external_discount_bps
+            )
 
         # Enforce mutex_group: at most 1 active campaign per non-empty group
         groups: dict[str, list[z3.BoolRef]] = defaultdict(list)
@@ -252,10 +273,15 @@ def verify_multi_campaign_stacking(
         )
 
         solver = z3.Solver(ctx=world.ctx)
+        solver.set("timeout", solver_timeout_ms)
         solver.add(*world.constraints)
         solver.add(*stacking_rules)
         solver.add(breach_cond)
-        if solver.check() != z3.sat:
+        check_res = solver.check()
+        if check_res == z3.unsat:
+            continue
+        if check_res != z3.sat:
+            saw_timeout_unknown = True
             continue
 
         fallback_model = solver.model()
@@ -328,6 +354,7 @@ def verify_multi_campaign_stacking(
         )
         return MultiCampaignStackingResult(
             is_safe_within_ceiling=False,
+            verdict_status="BREACH_FOUND",
             is_negative_margin_exploit=neg_margin,
             max_subsidy_bps=max_subsidy_bps,
             solve_time_ms=elapsed,
@@ -343,13 +370,26 @@ def verify_multi_campaign_stacking(
         )
 
     elapsed_safe = round((time.perf_counter() - t0) * 1000.0, 2)
+    if saw_timeout_unknown:
+        return MultiCampaignStackingResult(
+            is_safe_within_ceiling=False,
+            verdict_status="SOLVER_TIMEOUT_UNKNOWN",
+            is_negative_margin_exploit=False,
+            max_subsidy_bps=max_subsidy_bps,
+            solve_time_ms=elapsed_safe,
+            remediation_vi=(
+                f"CHƯA ĐỦ KẾT LUẬN: Bộ giải Z3 chạm ngưỡng thời gian chờ ({solver_timeout_ms}ms) "
+                f"trong phạm vi K ≤ {max_horizon}. Cần duyệt thủ công quy tắc chồng mã trước khi phát hành."
+            ),
+        )
     return MultiCampaignStackingResult(
         is_safe_within_ceiling=True,
+        verdict_status="SAFE_WITHIN_K",
         is_negative_margin_exploit=False,
         max_subsidy_bps=max_subsidy_bps,
         solve_time_ms=elapsed_safe,
         remediation_vi=(
-            f"Toán học Z3 chứng minh: Không tồn tại tổ hợp giỏ hàng hay hoàn trả nào làm tổng trợ giá "
-            f"vượt trần {max_subsidy_bps / 100:g}% doanh thu giữ lại."
+            f"Trong phạm vi K ≤ {max_horizon} (mã giảm shop ngoài ≤ {max_external_discount_bps / 100:g}%), "
+            f"Z3 không tìm thấy tổ hợp chồng mã nào vượt trần {max_subsidy_bps / 100:g}% doanh thu giữ lại."
         ),
     )

@@ -1,0 +1,324 @@
+{
+  "input_file": "blind_eval_25.jsonl",
+  "input_sha256": "f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90",
+  "started_utc": "2026-11-30T09:26:23.794750+00:00",
+  "total_cases": 9,
+  "prefer_llm": true,
+  "requested_gemini_model": "gemini-3.1-flash-lite",
+  "max_horizon": 4,
+  "unmodeled_detection": {
+    "n": 9,
+    "decided": 9,
+    "abstained": 0,
+    "tp": 6,
+    "tn": 1,
+    "fp": 0,
+    "fn": 2,
+    "precision_pct": 100.0,
+    "recall_pct": 75.0,
+    "f1_pct": 85.71,
+    "false_positive_rate_pct": 0.0
+  },
+  "ambiguity_detection": {
+    "n": 9,
+    "decided": 9,
+    "abstained": 0,
+    "tp": 8,
+    "tn": 0,
+    "fp": 0,
+    "fn": 1,
+    "precision_pct": 100.0,
+    "recall_pct": 88.89,
+    "f1_pct": 94.12,
+    "false_positive_rate_pct": null
+  },
+  "z3_bug_detection": {
+    "n": 9,
+    "decided": 9,
+    "abstained": 0,
+    "tp": 9,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": null
+  },
+  "cases": [
+    {
+      "case_id": "VN03",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3213.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 31.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN05",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2214.7,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 60.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN12",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2832.8,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 160.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN16",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2965.6,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 36.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN19",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3058.1,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 45.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN22",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 3111.8,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 64.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN23",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3414.1,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 124.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN24",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2737.0,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 88.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN25",
+      "engine": "gemini:gemini-3.1-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2685.3,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 69.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    }
+  ]
+}

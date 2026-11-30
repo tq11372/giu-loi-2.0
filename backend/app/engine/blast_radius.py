@@ -208,16 +208,17 @@ def simulate_blast_radius(
 
     if overpay_per_seq > 0 and minutes_to_drain is not None:
         headline = (
-            f"CẢNH BÁO {severity.split('_')[0]}: Lỗ hổng chi lố {overpay_per_seq:,}đ/chu kỳ "
-            f"có thể đốt cạn ngân sách {params.campaign_budget_vnd:,}đ chỉ trong "
-            f"{minutes_to_drain} phút!".replace(",", ".")
+            f"BẰNG CHỨNG TOÁN HỌC Z3: Lệch chi dư {overpay_per_seq:,}đ / khách / chu kỳ "
+            f"(độ nhạy What-If theo tham số giả định: ~{hourly_leak:,}đ/giờ, "
+            f"~{minutes_to_drain} phút trên quỹ mẫu {params.campaign_budget_vnd:,}đ).".replace(
+                ",", "."
+            )
         )
     else:
         headline = (
-            f"CẢNH BÁO {severity.split('_')[0]}: Khoảng vênh làm {affected_users_hr} khách/giờ "
-            f"mất oan {underpay_per_seq:,}đ/người (~{cskh_tickets_day} khiếu nại CSKH/ngày).".replace(
-                ",", "."
-            )
+            f"BẰNG CHỨNG TOÁN HỌC Z3: Khách thiệt {underpay_per_seq:,}đ / khách / chu kỳ "
+            f"(mô phỏng độ nhạy What-If giả định {broken_bps / 100:g}% lưu lượng: "
+            f"~{affected_users_hr} ca/giờ — KHÔNG phải số liệu dự báo thực tế).".replace(",", ".")
         )
 
     return BlastRadiusReport(

@@ -202,7 +202,7 @@ def test_p2_3_failover_self_repair_and_sha256_cache() -> None:
 
     # Repeat call with identical text must hit SHA-256 cache without calling provider again!
     spec2, engine2 = compiler.compile("Hoàn 25k cho đơn từ 200k từ ngày 0 đến hết ngày 5.")
-    assert engine2 == "cache"
+    assert engine2 == "cache:secondary-self-repair"
     assert secondary.calls == 2
     assert spec2.reward.fixed_amount == 25_000
 

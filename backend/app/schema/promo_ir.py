@@ -295,6 +295,14 @@ class TxEvent(BaseModel):
         ),
         json_schema_extra={"vi_label": "Số tiền hoàn trả (VNĐ)", "vi_group": "Vòng đời đơn"},
     )
+    refund_lag_minutes: Annotated[int, Field(ge=0, le=43_200)] = Field(
+        default=0,
+        description=(
+            "Độ trễ (phút) từ lúc thanh toán đến lúc hoàn trả hoàn tất "
+            "(0 = hoàn ngay sau thanh toán; >0 cho phép mô phỏng hoàn tiền xen kẽ giữa các đơn)."
+        ),
+        json_schema_extra={"vi_label": "Độ trễ hoàn tiền (phút)", "vi_group": "Vòng đời đơn"},
+    )
 
     @property
     def net_excl_shipping(self) -> int:
@@ -315,6 +323,11 @@ class TxEvent(BaseModel):
     def paid_abs_minute(self) -> int:
         """Minutes elapsed from campaign epoch at payment completion."""
         return self.created_abs_minute + self.payment_lag_minutes
+
+    @property
+    def refund_abs_minute(self) -> int:
+        """Minutes elapsed from campaign epoch when refund settles."""
+        return self.paid_abs_minute + self.refund_lag_minutes
 
     @property
     def paid_day(self) -> int:
@@ -359,9 +372,13 @@ class TxEvent(BaseModel):
                 raise ValueError("CANCELLED order must have payment_lag_minutes == 0.")
             if self.refund_amount != 0:
                 raise ValueError("CANCELLED order must have refund_amount == 0.")
+            if self.refund_lag_minutes != 0:
+                raise ValueError("CANCELLED order must have refund_lag_minutes == 0.")
         elif self.status == TxStatus.SUCCESS:
             if self.refund_amount != 0:
                 raise ValueError("SUCCESS order must have refund_amount == 0.")
+            if self.refund_lag_minutes != 0:
+                raise ValueError("SUCCESS order must have refund_lag_minutes == 0.")
         elif self.status == TxStatus.REFUNDED_FULL:
             if net_merch <= 0:
                 raise ValueError("REFUNDED_FULL requires positive net merchandise paid.")
@@ -736,6 +753,10 @@ class CampaignSpec(BaseModel):
     """Complete formal specification (`PromoIR`) of a promotion or cashback policy."""
 
     model_config = ConfigDict(extra="forbid")
+    compilation_degraded: bool = Field(
+        default=False,
+        description="Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
+    )
 
     campaign_id: str = Field(
         default="camp-default",

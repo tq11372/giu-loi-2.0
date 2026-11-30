@@ -45,6 +45,7 @@ def test_gate3_end_to_end_ops_workflow_permalink_and_regression_ci_gate(
         "/api/v1/parse-and-check-ambiguity",
         json={
             "promise_text_vi": "Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ.",
+            "prefer_llm": False,
             "config_spec": s09["config_spec"],
             "campaign_id": "camp-s09",
         },

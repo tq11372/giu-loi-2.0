@@ -21,8 +21,49 @@ from app.schema.promo_ir import (
     utf16_code_unit_offset,
 )
 
-# Keywords indicating operational/legal clauses outside mathematical checkout configuration
+_COUNT = r"(?:\d+|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười)"
+_CLOCK_RANGE = re.compile(
+    r"(?<!\d)([01]?\d|2[0-3])(?:[:h]([0-5]\d)|h)\s*(?:đến|tới|[-–—])\s*"
+    r"([01]?\d|2[0-3])(?:[:h]([0-5]\d)|h)(?!\d)", re.IGNORECASE,
+)
+_NEW_ONLY = re.compile(
+    r"\bchỉ\s+(?:(?:áp dụng|dành)\s+cho\s+)?khách(?:\s+hàng)?\s+mới\b", re.I
+)
+_RETURNING_ALLOWED = re.compile(
+    r"\bkhách(?:\s+hàng)?\s+(?:cũ|hiện hữu|đã mua(?: hàng)?(?: rồi)?)\s+"
+    r"(?:vẫn\s+|cũng\s+)?(?:dùng được|được (?:dùng|sử dụng|áp dụng|hưởng))\b", re.I
+)
+
+
+def conflicting_customer_clause(text: str) -> re.Match[str] | None:
+    """Return the affirmative returning-customer rule if both assertions are present."""
+    return _RETURNING_ALLOWED.search(text) if _NEW_ONLY.search(text) else None
+
+
+def _overnight(text: str) -> bool:
+    for match in _CLOCK_RANGE.finditer(text):
+        h1, m1, h2, m2 = (int(group or 0) for group in match.groups())
+        if (h1, m1) > (h2, m2):
+            return True
+    return False
+
+
 _UNMODELED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"qua nửa đêm|(?:đến|tới).{0,24}(?:hôm|ngày) sau", re.I),
+     "Khung giờ kéo dài sang ngày kế tiếp cần người duyệt."),
+    (re.compile(rf"\b{_COUNT}\s+(?:hóa đơn|đơn hàng|khách(?: hàng)?|người|suất)"
+                r"\s+(?:thanh toán\s+)?(?:sớm nhất|đầu tiên mỗi ngày)", re.I),
+     "Ưu đãi phụ thuộc thứ tự thanh toán của nhiều khách."),
+    (re.compile(rf"(?:{_COUNT}\s+(?:ngày|tuần)\s+(?:liên tiếp|trượt)|cửa sổ trượt)", re.I),
+     "Giới hạn lượt trong cửa sổ trượt cần đối chiếu lịch sử."),
+    (re.compile(r"\b(?:có|mua)\s+cả\s+.+?\s+(?:lẫn|và)\s+\S", re.I),
+     "Cần biết từng mặt hàng trong cùng giỏ."),
+    (re.compile(r"(?:sáu|6)\s+(?:chữ\s+)?số\s+đầu(?:\s+tiên)?\s+(?:của\s+)?thẻ"
+                r"|\bđầu\s+số\s+thẻ\s+(?:là\s+)?\d{6}\b", re.I),
+     "Cần kiểm tra đầu số thẻ của giao dịch."),
+    (re.compile(r"(?:trả hàng|hoàn trả|hoàn đơn).{0,70}(?:"
+                rf"{_COUNT}\s+(?:giờ|ngày)\b|sau (?:khi hết hạn|hạn|thời hạn))", re.I),
+     "Quyết định thu hồi phụ thuộc thời hạn trả hàng sau thanh toán."),
     (
         re.compile(
             r"(quyết định của\s+(?:btc|ban tổ chức|momo|chúng tôi|công ty).*?cuối cùng)",
@@ -76,24 +117,54 @@ _UNMODELED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"(mua\s+cả\s+.+\s+lẫn\s+|kèm\s+bắp\s+nước|\bbắp\s+nước\b|\bcombo\b)",
+            r"(mua\s+cả\s+.+\s+lẫn\s+|kèm\s+bắp\s+nước|\bbắp\s+nước\b|\bcombo\b"
+            r"|(?:tối\s+thiểu|ít\s+nhất|mua\s+từ)\s+\d+\s*(?:sản\s+phẩm|món|vé|ly|cốc|mặt\s+hàng))",
             re.IGNORECASE,
         ),
-        "Điều kiện giỏ hàng bắt buộc đồng hiện nhiều SKU cụ thể nằm ngoài mô hình tổng tiền giao dịch — cần duyệt.",
+        "Điều kiện số lượng SKU tối thiểu hoặc giỏ hàng đồng hiện nhiều món nằm ngoài mô hình tổng tiền PromoIR — cần duyệt.",
     ),
     (
         re.compile(
-            r"(túi\s+thần\s+tài|sau\s+\d+\s*(?:giờ|ngày\s+làm\s+việc))",
+            r"(túi\s+thần\s+tài|sau\s+\d+\s*(?:giờ|ngày\s+làm\s+việc)"
+            r"|(?:cho|ở)\s+đơn\s+(?:hàng\s+)?(?:tiếp\s+theo|sau)\b"
+            r"|hạn\s+(?:dùng|sử\s+dụng)\s+\d+\s*(?:ngày|giờ|tuần))",
             re.IGNORECASE,
         ),
-        "Điều kiện ví nhận thưởng chuyên biệt hoặc độ trễ ghi có sau giao dịch ngoài phạm vi tính số tiền.",
+        "Điều kiện phần thưởng trả chậm / thẻ quà tặng cho đơn tiếp theo / ví chuyên biệt nằm ngoài công thức hoàn tiền tức thì.",
     ),
     (
         re.compile(
-            r"(thẻ\s+ảo|prepaid|thẻ\s+trả\s+trước|qua\s+cổng\s+\w+|riêng\s+\w+\s+(?:giảm|hoàn)\s+\d+)",
+            r"(thẻ\s+ảo|prepaid|thẻ\s+trả\s+trước|qua\s+cổng\s+\w+|riêng\s+\w+\s+(?:giảm|hoàn)\s+\d+"
+            r"|đầu\s+bin|\bbin\s+\d{4,}"
+            r"|thẻ\s+(?:tín\s+dụng|ghi\s+nợ)\s+(?!quốc\s+tế\b|nội\s+địa\b|trong\s+nước\b|hoặc\b|và\b|từ\b|cho\b|đạt\b|khi\b)[A-Za-zÀ-ỹ]{2,})",
             re.IGNORECASE,
         ),
-        "Điều kiện phân nhánh theo cổng trung gian / đầu BIN thẻ trả trước / dịch vụ con — cần người duyệt kiểm tra.",
+        "Điều kiện phân nhánh theo cổng trung gian / ngân hàng phát hành cụ thể / đầu BIN thẻ / dịch vụ con — cần người duyệt.",
+    ),
+    (
+        re.compile(
+            r"(chỉ\s+áp\s+dụng\s+tại\s+(?:các\s+)?(?:cửa\s+hàng\s+ở|khu\s+vực|tỉnh|thành\s+phố|chi\s+nhánh)"
+            r"|khu\s+vực\s+(?:tp\.?hcm|hà\s+nội|đà\s+nẵng|miền\s+\w+)"
+            r"|tại\s+các\s+cửa\s+hàng\s+ở)",
+            re.IGNORECASE,
+        ),
+        "Điều kiện giới hạn địa lý / khu vực cửa hàng nằm ngoài 12 chiều PromoIR — cần kiểm tra tích hợp bản đồ/merchant.",
+    ),
+    (
+        re.compile(
+            r"(sinh\s+nhật|(?:từ|đủ|dưới)\s+\d{1,2}\s*tuổi|độ\s+tuổi|giao\s+hỏa\s+tốc|mini\s+app|phiên\s+bản\s+mới\s+nhất)",
+            re.IGNORECASE,
+        ),
+        "Điều kiện nhân khẩu học (sinh nhật/độ tuổi) hoặc kênh/hình thức giao vận nằm ngoài 12 chiều PromoIR — cần duyệt.",
+    ),
+    (
+        re.compile(
+            r"((?:không\s+áp\s+dụng|loại\s+trừ).+?(?:ngoại\s+trừ|trừ\s+trường\s+hợp)"
+            r"|(?:không\s+áp\s+dụng|loại\s+trừ)\s+(?:cho\s+)?(?:khách\s+hàng\s+mới|bạn\s+mới)"
+            r"|chỉ\s+(?:áp\s+dụng|dành)\s+(?:cho\s+)?khách\s+(?:hàng\s+)?(?:cũ|hiện\s+hữu))",
+            re.IGNORECASE,
+        ),
+        "Điều khoản ngoại lệ chồng chéo hoặc loại trừ riêng khách hàng mới vượt quá mô hình tuyến tính 12 chiều PromoIR — cần duyệt.",
     ),
 )
 
@@ -177,6 +248,9 @@ def segment_vietnamese_clauses(raw_text: str) -> tuple[str, list[ClauseCoverageI
                 tier = CoverageTier.UNMODELED
                 warning_note = reason
                 break
+        if tier == CoverageTier.FORMALIZED and _overnight(clause_text):
+            tier = CoverageTier.UNMODELED
+            warning_note = "Khung giờ kéo dài sang ngày kế tiếp cần người duyệt."
 
         items.append(
             ClauseCoverageItem(

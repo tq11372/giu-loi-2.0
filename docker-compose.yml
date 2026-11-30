@@ -4,12 +4,22 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: giuloi
-      POSTGRES_PASSWORD: giuloi_local_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-giuloi_local_password}
       POSTGRES_DB: giuloi_db
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U giuloi -d giuloi_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -20,10 +30,22 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+pg8000://giuloi:giuloi_local_password@db:5432/giuloi_db
+      DATABASE_URL: postgresql+pg8000://giuloi:${POSTGRES_PASSWORD:-giuloi_local_password}@db:5432/giuloi_db
+      REDIS_URL: redis://redis:6379/0
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
+      GEMINI_MODELS: ${GEMINI_MODELS:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEYS: ${OPENAI_API_KEYS:-}
+      OPENAI_MODELS: ${OPENAI_MODELS:-}
+      GIU_LOI_API_KEY: ${GIU_LOI_API_KEY:-}
+      GIU_LOI_JWT_SECRET: ${GIU_LOI_JWT_SECRET:-}
+      GIU_LOI_MAX_LLM_CALLS_PER_TENANT_DAY: ${GIU_LOI_MAX_LLM_CALLS_PER_TENANT_DAY:-500}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-180}
     ports:
       - "8000:8000"

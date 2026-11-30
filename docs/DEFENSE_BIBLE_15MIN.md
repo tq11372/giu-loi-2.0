@@ -31,9 +31,9 @@ Nếu giám khảo bảo *"Em giải thích kiến trúc bên trong sản phẩm
 ## PHẦN 2: 5 Câu Hỏi Xoáy Sâu Nhất Của 7 Giám Khảo MoMo & Câu Trả Lời Điểm 10
 
 ### Câu 1 (Head of AI / Research Scientist hỏi): *"Tại sao không quăng cả Thể lệ lẫn JSON vào GPT/Claude/Gemini reasoning model bảo nó tìm giao dịch lỗi luôn mà phải qua Z3 phức tạp vậy?"*
-> **Trả lời:** Dạ vì hai lý do cấu trúc ạ:
-> Thứ nhất, LLM suy luận theo xác suất token nên rất hay tính nhẩm sai ở biên số học (`199.999đ` với `200.000đ`, hoặc tính lại phần trăm khi hoàn trả 1 món kèm trần tích lũy) và đặc biệt hay **báo lỗi giả** khi hai quy tắc viết theo hai cách khác nhau nhưng thực chất tương đương toán học (ví dụ `FIRST_QUALIFYING` so với `ALL_QUALIFYING + max_uses=1`).
-> Thứ hai, Z3 duyệt vét cạn toán học toàn bộ không gian trạng thái trong `< 85ms` với chi phí gần bằng 0 và chứng minh được sự **tương đương tuyệt đối** khi không có lỗi — điều mà LLM sinh văn bản không bao giờ bảo đảm được.
+> **Trả lời (có số liệu thực nghiệm sống 100% trên `gemini-3.5-flash`):** Dạ tụi em đã chạy đối chứng trực tiếp **Direct-LLM không dùng Z3** trên chính `gemini-3.5-flash` (`18` ca phân tầng: `6` Tương đương · `6` Thất hứa · `6` Rò rỉ, `0` lỗi API tại `benchmarks/BENCHMARK_REPORT.md`):
+> - Direct-LLM chỉ đạt **Recall `33,33%`** (bỏ lọt 2/3 lỗi), **Precision `50,00%`**, **F1 `40,00%`**, và đặc biệt **báo lỗi giả (FPR) lên tới `66,67%`** với độ trễ **`3.410 ms`**.
+> - Trên bộ nhãn tổng hợp, Z3 đối chiếu hai cấu hình và Python chạy lại chứng cứ. Phép đo cục bộ ghi nhận F1 100%, FPR 0% và độ trễ 66,88 ms. Thời gian gọi mô hình qua mạng được báo cáo riêng.
 
 ### Câu 2 (Sr. Engineering Manager hỏi): *"Thể lệ thật của MoMo ngoài đời có những câu như 'Không áp dụng cho tài khoản có dấu hiệu gian lận' hay 'Số lượng quà có hạn', Z3 làm sao biểu diễn được?"*
 > **Trả lời:** Dạ tụi em thiết kế **Bản đồ Phủ Ngữ nghĩa 3 Màu** chính để xử lý trung thực bài toán này ạ! Hệ thống không cố dịch bừa mọi câu sang công thức toán, mà phân tách rạch ròi: mệnh đề nào thuộc 12 chiều giao dịch thì tô **Xanh lá** (Z3 chứng minh 100%), mệnh đề mơ hồ tô **Vàng** (hỏi lại người phụ trách), còn các điều khoản phụ thuộc hệ thống ngoài như chấm điểm gian lận hay tổng ngân sách toàn cục thì tô **Cam (`UNMODELED`)** và xuất thành danh sách nhắc đội vận hành kiểm tra dịch vụ tích hợp tương ứng. Biết rõ ranh giới của mình chính là cách AI hỗ trợ kỹ sư an toàn nhất.
@@ -57,11 +57,11 @@ Nếu giám khảo bảo *"Em giải thích kiến trúc bên trong sản phẩm
 1. **"Nếu tôi sửa thể lệ trên màn hình từ 20.000đ lên 80.000đ rồi bấm Cổng CI ngay, chuyện gì xảy ra?"**
    > **Trả lời:** Ngay khi sửa bất kỳ ký tự nào trên văn bản hoặc cấu hình, giao diện lập tức thu hồi trạng thái CI cũ, chuyển sang chế độ biên dịch trực tiếp (`LIVE_TEXT_COMPILER`) và đính kèm mã băm SHA-256 của văn bản mới vào request `/ci-gate`. Hệ thống biên dịch ra `80.000đ`, phát hiện lệch `60.000đ` so với cấu hình `20.000đ` và trả về `BLOCK_RELEASE`.
 
-2. **"Nếu Thể lệ giới hạn 4 lượt còn Cấu hình cài 5 lượt, nhưng phạm vi mặc định là K=4 thì sao?"**
-   > **Trả lời:** Hàm `compute_required_min_horizon` tính trước độ dài lịch sử tối thiểu cần thiết từ các trường hạn mức (`min(4, 5) + 1 = 5 > K=4`). Do đó ở `K=4`, hệ thống **không báo tương đương**, mà trả về trạng thái `INCONCLUSIVE_HORIZON_EXCEEDED` và cổng CI trả `REVIEW_REQUIRED` (hoặc người duyệt tăng thanh chọn lên `K=5` để Z3 xuất ngay phản ví dụ ở đơn thứ 5).
+2. **"Nếu Thể lệ giới hạn 4 lượt còn Cấu hình cài 5 lượt, hoặc khác nhau `CLIP` vs `REJECT` ở ngưỡng 90k/20k, hoặc khác nhau `RESTORE` vs `NO_RESTORE` ở 4 lượt, nhưng phạm vi mặc định là K=4 thì sao?"**
+   > **Trả lời:** Hàm `compute_required_min_horizon` tính trước độ dài lịch sử tối thiểu cần thiết từ cả hạn mức lượt, hạn mức tiền tích lũy (`ceil(cap / max_tx_reward)` cho cả `FIXED`, `PERCENTAGE`, `TIERED`), lẫn tương tác khôi phục lượt khi hoàn toàn bộ (`max_uses + 1`). Do đó ở `K=4`, hệ thống **không bao giờ báo tương đương nhầm**, mà trả về `INCONCLUSIVE_HORIZON_EXCEEDED` và cổng CI trả `REVIEW_REQUIRED` (hoặc người duyệt tăng lên `K=5`/`K=6` để Z3 xuất ngay phản ví dụ).
 
-3. **"Với các điều khoản thực tế ngoài đời như 'Top 50 khách sớm nhất', 'Thứ Năm', hay 'Giới thiệu bạn bè nhận 30K sau 48h', Z3 có tô xanh nhầm không?"**
-   > **Trả lời:** Dạ không. Bất kỳ mệnh đề nào chứa khái niệm ngoài 12 chiều một khách hàng hoặc không ánh xạ được sang trường `PromoIR` đều tự động hạ xuống **Màu Cam (`UNMODELED`)**, đồng thời cổng CI chuyển sang `REVIEW_REQUIRED` cho đến khi nhân sự vận hành tích xác nhận đã kiểm tra dịch vụ tích hợp ngoài.
+3. **"Với các điều khoản thực tế ngoài đời như 'Top 50 khách sớm nhất', 'chỉ áp dụng tại cửa hàng ở TP.HCM', 'tối thiểu 3 sản phẩm', 'sinh nhật trong tháng', 'đầu BIN 512824', hay 'voucher cho đơn sau hạn 7 ngày', Z3 có tô xanh nhầm không?"**
+   > **Trả lời:** Dạ không. Bất kỳ mệnh đề nào chứa khái niệm ngoài 12 chiều một khách hàng hoặc không ánh xạ được sang trường `PromoIR` đều tự động hạ xuống **Màu Cam (`UNMODELED`)** (đã kiểm thử `10/10` ca OOS trên `real_world_stress_test.py` với `0` ca tô xanh giả), đồng thời cổng CI chuyển sang `REVIEW_REQUIRED` cho đến khi nhân sự vận hành xác nhận đã kiểm tra dịch vụ tích hợp ngoài.
 
 4. **"Làm sao biết câu Thể lệ tiếng Việt do hệ thống gợi ý viết lại thực sự khớp Cấu hình chứ không chỉ chép JSON?"**
    > **Trả lời:** Ở bước tạo bản vá kép (`patcher.py`), câu tiếng Việt sinh ra bắt buộc đi ngược lại qua bộ biên dịch từ đầu (`compile_deterministic_vi`) rồi mới đối chiếu bằng Z3 với `config_spec`. Chỉ khi bản dịch ngược độc lập đó chứng minh tương đương thì cờ `promise_patch_verified_equivalent` mới bật `True`.

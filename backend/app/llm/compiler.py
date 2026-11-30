@@ -14,12 +14,13 @@ Combines:
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm.providers import FailoverStructuredLLMClient, LLMProviderError
-from app.llm.segmenter import segment_vietnamese_clauses
+from app.llm.segmenter import conflicting_customer_clause, segment_vietnamese_clauses
 from app.schema.promo_ir import (
     ALL_CATEGORIES,
     ALL_PAYMENT_SOURCES,
@@ -55,6 +56,11 @@ _DONG_DOT_RE = re.compile(
     r"(\d{1,3}(?:\.\d{3})+|\d{4,})\s*(?:đồng|vnđ|vnd|đ)?(?!\w)", re.IGNORECASE
 )
 _PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+_REWARD_PCT_RE = re.compile(
+    r"(?:hoàn|tặng|giảm|ưu\s+đãi|chiết\s+khấu|cashback)"
+    r"(?:\s+(?:ngay|tiền|thêm|trực\s+tiếp))?\s+(\d+(?:[.,]\d+)?)\s*%",
+    re.IGNORECASE,
+)
 
 _MONEY_CAPTURE = (
     r"(\d+\s*tr(?:iệu)?\s*\d+"
@@ -161,54 +167,131 @@ class _LLMCompiledCore(BaseModel):
     caps_and_lifecycle: CapAndLifecyclePolicy
     clause_paths_by_id: dict[str, list[str]] = Field(default_factory=dict)
     clause_summaries_by_id: dict[str, str] = Field(default_factory=dict)
+    unmodeled_clause_ids: list[str] = Field(
+        default_factory=list,
+        description="Danh sách clause_id chứa điều kiện ngoài 12 chiều PromoIR (địa lý, đầu BIN, số lượng SKU, sinh nhật, combo, ưu đãi đơn sau...).",
+    )
 
 
 _COMPILER_SYSTEM_PROMPT = """Bạn là trình biên dịch hình thức (Formal Policy Compiler) của hệ thống Giữ Lời 2.0.
 Nhiệm vụ: Dịch văn bản Thể lệ khuyến mãi tiếng Việt sang cấu trúc toán học `PromoIR` chính xác tuyệt đối.
 Quy tắc bắt buộc:
 1. Mọi số tiền đều là số nguyên VNĐ (`200k` = 200000, `20.000đ` = 20000). Tuyệt đối không nhân/chia sai hàng nghìn.
-2. Mọi tỷ lệ phần trăm tính bằng `rate_bps` (`1%` = 100, `5%` = 500, `10%` = 1000, `15%` = 1500).
-3. Phân biệt cực kỳ chính xác:
+2. Mọi tỷ lệ phần trăm thưởng tính bằng `rate_bps` (`1%` = 100, `5%` = 500, `10%` = 1000). KHÔNG nhầm thuế VAT/phí % thành phần trăm hoàn tiền.
+3. Chú ý phủ định:
+   - "Không áp dụng cho thẻ tín dụng" -> loại `CREDIT_CARD` khỏi `allowed_payment_sources`, KHÔNG đặt `allowed_payment_sources = ["CREDIT_CARD"]`.
+   - "Không yêu cầu eKYC" -> `require_kyc = false`.
+   - "Không áp dụng cho đơn dưới 300k" -> `min_amount = 300000, threshold_op = "GTE"`.
+4. Phân biệt cực kỳ chính xác:
    - `FIRST_SUCCESSFUL_TX`: Đơn thanh toán thành công đầu tiên của khách (nếu đơn đầu dưới ngưỡng thì mất quyền).
    - `FIRST_QUALIFYING`: Đơn đầu tiên đạt đủ điều kiện ngưỡng/danh mục.
    - `FIRST_ATTEMPTED_TX`: Đơn khởi tạo đầu tiên kể cả đơn hủy.
    - `GTE` ("từ X", "đạt X", "từ X trở lên") vs `GT` ("trên X", "lớn hơn X", "vượt X").
    - `GROSS` ("tổng tiền hàng gốc / trước khi trừ mã giảm") vs `NET_EXCL_SHIPPING` ("thực trả / sau giảm giá").
-4. Nếu thể lệ liệt kê danh mục KHÔNG áp dụng ("không áp dụng điện, nước..."), hãy lấy tập tất cả danh mục trừ đi các danh mục bị loại trừ đó."""
+5. Nếu mệnh đề chứa điều kiện ngoài 12 chiều PromoIR (giới hạn địa lý, đầu BIN ngân hàng cụ thể, số lượng sản phẩm tối thiểu, sinh nhật/tuổi, voucher cho đơn sau, top N suất toàn cục, ngoại lệ chồng chéo, loại trừ riêng khách mới), PHẢI ghi `clause_id` đó vào `unmodeled_clause_ids` (tuyệt đối không tô Xanh giả)."""
+
+
+def _is_negated_before(text_lower: str, match_start: int) -> bool:
+    """Check whether a Vietnamese negation marker immediately precedes `match_start`."""
+    prefix = text_lower[max(0, match_start - 45) : match_start]
+    # Stop lookbehind at sentence/clause boundaries
+    for sep in (".", ";", "\n"):
+        if sep in prefix:
+            prefix = prefix.rsplit(sep, 1)[-1]
+    return bool(
+        re.search(
+            r"(?:không\s+áp\s+dụng|không\s+yêu\s+cầu|không\s+cần|không\s+dành|loại\s+trừ|ngoại\s+trừ|cả\s+khách\s+cũ\s+và)\b",
+            prefix,
+        )
+    )
+
+
+def _compute_calendar_span_days(d1: int, m1: int, d2: int, m2: int) -> int | None:
+    """Compute inclusive calendar day delta between `d1/m1` and `d2/m2` (handling year rollover)."""
+    year = 2026
+    try:
+        start_d = dt.date(year, m1, d1)
+        end_d = dt.date(year, m2, d2)
+        if end_d < start_d:
+            end_d = dt.date(year + 1, m2, d2)
+        return (end_d - start_d).days
+    except ValueError:
+        return None
+
+
+_SHORTHAND = {
+    "don": "đơn", "tu": "từ", "giam": "giảm", "hoan": "hoàn", "max": "tối đa",
+    "moi kh": "mỗi khách hàng", "mỗi kh": "mỗi khách hàng", "lan": "lần",
+}
+_SHORTHAND_WORD = re.compile(r"\b(?:" + "|".join(_SHORTHAND) + r")\b", re.I)
+_NON_REWARD_PERCENT = re.compile(
+    r"(?:thuế(?:\s+vat)?|vat|thu hồi|hoàn trả|trả lại)\s+\d+(?:[.,]\d+)?\s*%", re.I
+)
+
+
+def _reading_text(text: str) -> str:
+    return _SHORTHAND_WORD.sub(lambda m: _SHORTHAND[m.group().lower()], text)
 
 
 def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") -> CampaignSpec:
     """Deterministically compile Vietnamese T&C prose into `CampaignSpec` + 3-color coverage."""
-    nfc_text, clauses = segment_vietnamese_clauses(raw_text)
+    source, clauses = segment_vietnamese_clauses(raw_text)
+    nfc_text = _reading_text(source)
     lower = nfc_text.lower()
+    conflict = conflicting_customer_clause(source)
 
     elig = EligibilityRule()
     reward = RewardFormula()
     caps = CapAndLifecyclePolicy()
     unmodeled: list[str] = []
 
-    # 1. Customer profile rules
-    if re.search(
-        r"khách\s+hàng\s+mới|bạn\s+mới|lần\s+đầu\s+(?:sử\s+dụng|thanh\s+toán)|vừa\s+đăng\s+ký|mới\s+đăng\s+ký",
+    # 1. Customer profile rules (negation-safe!)
+    m_new_user = re.search(
+        r"khách(?:\s+hàng)?\s+mới|bạn\s+mới|lần\s+đầu\s+(?:sử\s+dụng|thanh\s+toán)|vừa\s+đăng\s+ký|mới\s+đăng\s+ký",
         lower,
-    ):
+    )
+    if m_new_user and not _is_negated_before(lower, m_new_user.start()):
         elig.require_new_user = True
-    if re.search(r"ekyc|định danh|sinh trắc học", lower):
+
+    m_kyc = re.search(r"ekyc|định\s+danh|sinh\s+trắc\s+học", lower)
+    if m_kyc and not _is_negated_before(lower, m_kyc.start()):
         elig.require_kyc = True
-    if re.search(r"lần đầu liên kết ngân hàng|liên kết ngân hàng lần đầu", lower):
-        elig.allowed_linked_bank_statuses = [LinkedBankStatus.LINKED_FIRST_TIME]
-    elif re.search(r"đã liên kết ngân hàng", lower):
+
+    # Linked bank status (supports single & multi-status canonical phrases)
+    matched_banks: list[LinkedBankStatus] = []
+    if re.search(r"chưa\s+liên\s+kết\s+ngân\s+hàng", lower):
+        matched_banks.append(LinkedBankStatus.NONE)
+    if re.search(r"đã\s+liên\s+kết\s+ngân\s+hàng\s+sẵn", lower):
+        matched_banks.append(LinkedBankStatus.LINKED_EXISTING)
+    if re.search(r"lần\s+đầu\s+liên\s+kết\s+ngân\s+hàng|liên\s+kết\s+ngân\s+hàng\s+lần\s+đầu", lower):
+        matched_banks.append(LinkedBankStatus.LINKED_FIRST_TIME)
+    if matched_banks:
+        elig.allowed_linked_bank_statuses = matched_banks
+    elif re.search(r"đã\s+liên\s+kết\s+ngân\s+hàng", lower):
         elig.allowed_linked_bank_statuses = [
             LinkedBankStatus.LINKED_EXISTING,
             LinkedBankStatus.LINKED_FIRST_TIME,
         ]
-    if "sinh viên" in lower:
-        elig.allowed_segments = [UserSegment.STUDENT]
-    elif re.search(r"\bkhách\s+vip\b|\bhạng\s+vip\b", lower):
-        elig.allowed_segments = [UserSegment.VIP]
+
+    # Customer segments (supports all 4 PromoIR UserSegment values, negation-safe)
+    seg_patterns: tuple[tuple[UserSegment, str], ...] = (
+        (UserSegment.STANDARD, r"khách(?:\s+hàng)?\s+tiêu\s+chuẩn"),
+        (UserSegment.VIP, r"\b(?:khách(?:\s+hàng)?|thành\s+viên|hạng)\s+vip\b"),
+        (UserSegment.STUDENT, r"sinh\s+viên|học\s+sinh"),
+        (UserSegment.MERCHANT_PARTNER, r"đối\s+tác\s+(?:bán\s+hàng|kinh\s+doanh|merchant)"),
+    )
+    matched_segments: list[UserSegment] = []
+    for seg_enum, seg_re in seg_patterns:
+        ms = re.search(seg_re, lower)
+        if ms and not _is_negated_before(lower, ms.start()):
+            matched_segments.append(seg_enum)
+    if matched_segments:
+        elig.allowed_segments = matched_segments
 
     # 2. Order sequence mode
-    nth_match = re.search(r"(?:đơn|giao dịch)\s+(?:thành công\s+)?thứ\s+(\d+)", lower)
+    nth_match = re.search(
+        r"(?:đơn|giao dịch)\s+(?:(?:thanh\s+toán\s+)?thành\s+công\s+)?thứ\s+(\d+)", lower
+    )
     if nth_match:
         elig.order_sequence_mode = OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX
         elig.exact_nth_order = min(5, max(1, int(nth_match.group(1))))
@@ -229,23 +312,41 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
 
     # 3. Tiered vs Percentage vs Fixed Reward & Threshold
     tier_pair_re = re.compile(
-        rf"đơn\s+(?:từ|trên)\s+{_MONEY_CAPTURE}\s*(?:hoàn|tặng|giảm)\s+{_MONEY_CAPTURE}",
+        rf"đơn\s+(từ|trên)\s+{_MONEY_CAPTURE}\s*(?:hoàn|tặng|giảm)\s+"
+        rf"(?:(\d+(?:[.,]\d+)?)\s*%(?:\s+tối\s+đa\s+{_MONEY_CAPTURE})?|{_MONEY_CAPTURE})",
         re.IGNORECASE,
     )
     tier_matches = list(tier_pair_re.finditer(nfc_text))
     if len(tier_matches) >= 2:
         brackets: list[TierBracket] = []
         for tm in tier_matches:
-            t_min = parse_vnd_amount(tm.group(1))
-            t_rew = parse_vnd_amount(tm.group(2))
-            if t_min is not None and t_rew is not None:
+            t_op = ComparisonOp.GT if tm.group(1).lower() == "trên" else ComparisonOp.GTE
+            t_min = parse_vnd_amount(tm.group(2))
+            if t_min is None:
+                continue
+            if tm.group(3) is not None:
+                t_rate = min(10_000, max(0, int(round(float(tm.group(3).replace(",", ".")) * 100))))
+                t_cap = parse_vnd_amount(tm.group(4)) if tm.group(4) else None
                 brackets.append(
                     TierBracket(
                         min_amount=t_min,
-                        tier_reward_type="FIXED",
-                        fixed_amount=t_rew,
+                        threshold_op=t_op,
+                        tier_reward_type="PERCENTAGE",
+                        rate_bps=t_rate,
+                        tier_cap=t_cap,
                     )
                 )
+            elif tm.group(5) is not None:
+                t_rew = parse_vnd_amount(tm.group(5))
+                if t_rew is not None:
+                    brackets.append(
+                        TierBracket(
+                            min_amount=t_min,
+                            threshold_op=t_op,
+                            tier_reward_type="FIXED",
+                            fixed_amount=t_rew,
+                        )
+                    )
         brackets.sort(key=lambda b: b.min_amount)
         unique_brackets: list[TierBracket] = []
         for b in brackets:
@@ -255,9 +356,12 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             reward.reward_type = RewardType.TIERED
             reward.tiers = unique_brackets
             elig.min_amount = unique_brackets[0].min_amount
+            elig.threshold_op = unique_brackets[0].threshold_op
 
+    thresh_m: re.Match[str] | None = None
     if reward.reward_type != RewardType.TIERED:
-        pct_m = _PCT_RE.search(nfc_text)
+        # Match percentage ONLY in a reward context so "thuế VAT 8%" NEVER hijacks FIXED cashback!
+        pct_m = _REWARD_PCT_RE.search(nfc_text)
         if pct_m:
             reward.reward_type = RewardType.PERCENTAGE
             pct_val = float(pct_m.group(1).replace(",", "."))
@@ -282,6 +386,15 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                 parsed_rew = parse_vnd_amount(rew_m.group(1))
                 if parsed_rew is not None:
                     reward.fixed_amount = parsed_rew
+                fixed_cap_m = re.search(
+                    rf"\(\s*tối\s+đa\s+{_MONEY_CAPTURE}\s*/\s*đơn\s*\)",
+                    nfc_text[rew_m.end() :],
+                    re.IGNORECASE,
+                )
+                if fixed_cap_m:
+                    parsed_fcap = parse_vnd_amount(fixed_cap_m.group(1))
+                    if parsed_fcap is not None:
+                        reward.per_tx_cap = parsed_fcap
 
         thresh_m = re.search(
             rf"(?:đạt\s+từ|giá\s+trị\s+từ|đơn\s+(?:hàng\s+)?từ|mua\s+từ|từ\s+mức"
@@ -293,33 +406,94 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             parsed_min = parse_vnd_amount(thresh_m.group(1))
             if parsed_min is not None:
                 elig.min_amount = parsed_min
+        else:
+            # Handle double-negation threshold: "Không áp dụng cho giao dịch dưới 300.000đ"
+            neg_thresh_m = re.search(
+                rf"(?:không\s+áp\s+dụng|loại\s+trừ)\s+(?:cho\s+)?(?:đơn(?:\s+hàng)?|giao\s+dịch|hóa\s+đơn)"
+                rf"(?:\s+có\s+giá\s+trị)?\s+(?:dưới|nhỏ\s+hơn|thấp\s+hơn)\s+{_MONEY_CAPTURE}",
+                nfc_text,
+                re.IGNORECASE,
+            )
+            if neg_thresh_m:
+                parsed_min = parse_vnd_amount(neg_thresh_m.group(1))
+                if parsed_min is not None:
+                    elig.min_amount = parsed_min
+                    elig.threshold_op = ComparisonOp.GTE
+            else:
+                # Fallback: "đơn hàng 200.000đ" / "hóa đơn 200.000đ" without explicit "từ"
+                bare_thresh_m = re.search(
+                    rf"(?:đơn\s+hàng|hóa\s+đơn|giao\s+dịch)\s+{_MONEY_CAPTURE}",
+                    nfc_text,
+                    re.IGNORECASE,
+                )
+                if bare_thresh_m:
+                    parsed_min = parse_vnd_amount(bare_thresh_m.group(1))
+                    if parsed_min is not None:
+                        elig.min_amount = parsed_min
 
-    # 4. Comparison operator (`GT` vs `GTE`) & Amount Basis
-    if (
-        re.search(
+    if re.search(r"không\s+vượt\s+quá\s+(?:tiền\s+hàng|giá\s+trị)\s+thực\s+trả", lower):
+        reward.cap_at_net_paid = True
+
+    # 4. Comparison operator (`GT` vs `GTE`) scoped locally & Amount Basis (`threshold_basis` + `reward_basis`)
+    if reward.reward_type != RewardType.TIERED:
+        gt_m = re.search(
             r"(?:đơn|giá\s+trị|hóa\s+đơn)\s+(?:hàng\s+)?(?:trên|lớn\s+hơn|vượt)\s+\d",
             lower,
         )
-        and "trở lên" not in lower
-    ):
-        elig.threshold_op = ComparisonOp.GT
-    else:
-        elig.threshold_op = ComparisonOp.GTE
+        if gt_m:
+            # Only check "trở lên" within the same clause immediately following the threshold match!
+            local_tail = lower[gt_m.start() : min(len(lower), gt_m.end() + 40)]
+            for sep in (".", ";", "\n"):
+                if sep in local_tail:
+                    local_tail = local_tail.split(sep, 1)[0]
+            elig.threshold_op = ComparisonOp.GTE if "trở lên" in local_tail else ComparisonOp.GT
+        else:
+            elig.threshold_op = ComparisonOp.GTE
 
-    if re.search(r"trước\s+khi\s+trừ|tổng\s+giá\s+trị\s+(?:sản\s+phẩm|hàng)|tạm\s+tính", lower):
+    # Distinct explicit `reward_basis` phrase (used by round-trip patcher & percentage T&Cs)
+    explicit_r_basis: AmountBasis | None = None
+    if re.search(r"nhân\s+trên\s+tổng\s+giá\s+gốc|nhân\s+trên\s+giá\s+gốc", lower):
+        explicit_r_basis = AmountBasis.GROSS
+    elif re.search(r"nhân\s+trên\s+tổng\s+thanh\s+toán\s+bao\s+gồm\s+cả\s+phí", lower):
+        explicit_r_basis = AmountBasis.NET_INCL_SHIPPING
+    elif re.search(r"nhân\s+trên\s+tiền\s+thực\s+trả", lower):
+        explicit_r_basis = AmountBasis.NET_EXCL_SHIPPING
+
+    # Evaluate `threshold_basis` ignoring any parenthetical `nhân trên ...` reward-basis override
+    thresh_basis_scan = re.sub(
+        r",?\s*nhân\s+trên\s+[^)\n;.]+", "", lower, flags=re.IGNORECASE
+    )
+    if re.search(
+        r"trước\s+khi\s+trừ|tổng\s+giá\s+trị\s+(?:sản\s+phẩm|hàng)|tạm\s+tính",
+        thresh_basis_scan,
+    ):
         elig.threshold_basis = AmountBasis.GROSS
     elif re.search(
         r"(?<!chưa\s)(?<!không\s)(?:bao\s+gồm|gồm)\s+(?:cả\s+)?phí\s+(?:giao\s+hàng|ship|vận\s+chuyển)",
-        lower,
+        thresh_basis_scan,
     ):
         elig.threshold_basis = AmountBasis.NET_INCL_SHIPPING
     else:
         elig.threshold_basis = AmountBasis.NET_EXCL_SHIPPING
 
+    if explicit_r_basis is not None:
+        reward.reward_basis = explicit_r_basis
+    elif reward.reward_type == RewardType.PERCENTAGE and elig.threshold_basis != AmountBasis.NET_EXCL_SHIPPING:
+        # When percentage T&C specifies GROSS or NET_INCL_SHIPPING without a separate reward basis,
+        # both threshold and percentage calculation share that stated basis.
+        reward.reward_basis = elig.threshold_basis
+    else:
+        reward.reward_basis = AmountBasis.NET_EXCL_SHIPPING
+
     # 5. Rounding mode
     if "làm tròn xuống hàng nghìn" in lower or "tròn nghìn" in lower:
         reward.rounding_mode = RoundingMode.FLOOR_THOUSAND
-    elif "làm tròn chuẩn" in lower or "làm tròn lên" in lower:
+    elif (
+        "làm tròn chuẩn" in lower
+        or "làm tròn gần nhất" in lower
+        or "làm tròn theo quy tắc" in lower
+        or "làm tròn lên" in lower
+    ):
         reward.rounding_mode = RoundingMode.ROUND_HALF_UP
     else:
         reward.rounding_mode = RoundingMode.FLOOR
@@ -348,13 +522,34 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
         if final_cats:
             elig.allowed_categories = final_cats
 
-    # 7. Payment sources
-    matched_sources: list[PaymentSource] = []
-    for src_enum, src_pat in _SOURCE_REGEXES:
-        if src_pat.search(lower):
-            matched_sources.append(src_enum)
-    if matched_sources:
-        elig.allowed_payment_sources = matched_sources
+    # 7. Payment sources (negation-safe: supports both inclusions and "không áp dụng thẻ tín dụng"!)
+    included_sources: list[PaymentSource] = []
+    excluded_sources: set[PaymentSource] = set()
+    for cl in clauses:
+        # Split sub-clauses on " và không " / ", không " / ", trừ " so mixed clauses parse accurately
+        sub_frags = re.split(
+            r"(?=(?:\bvà\s+)?(?:không\s+áp\s+dụng|loại\s+trừ|ngoại\s+trừ|trừ\s+(?:nguồn\s+tiền|thanh\s+toán)))",
+            cl.text.lower(),
+        )
+        for frag in sub_frags:
+            if not frag.strip():
+                continue
+            frag_neg = bool(
+                re.search(r"không\s+áp\s+dụng|loại\s+trừ|ngoại\s+trừ|trừ\s+(?:nguồn\s+tiền|thanh\s+toán)", frag)
+            )
+            for src_enum, src_pat in _SOURCE_REGEXES:
+                if src_pat.search(frag):
+                    if frag_neg:
+                        excluded_sources.add(src_enum)
+                    elif src_enum not in included_sources:
+                        included_sources.append(src_enum)
+
+    if included_sources:
+        final_srcs = [s for s in included_sources if s not in excluded_sources]
+        elig.allowed_payment_sources = final_srcs or list(ALL_PAYMENT_SOURCES)
+    elif excluded_sources:
+        final_srcs = [s for s in ALL_PAYMENT_SOURCES if s not in excluded_sources]
+        elig.allowed_payment_sources = final_srcs or list(ALL_PAYMENT_SOURCES)
     else:
         elig.allowed_payment_sources = list(ALL_PAYMENT_SOURCES)
 
@@ -363,7 +558,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     if re.search(r"không\s+áp\s+dụng\s+đồng\s+thời|không\s+cộng\s+dồn", lower):
         elig.allow_stacking_other_promos = False
 
-    # 8. Time windows & Reference mode
+    # 8. Time windows & Reference mode (supports DD/MM cross-month spans + end_minute_inclusive!)
     if re.search(r"thời\s+điểm\s+(?:khách\s+hàng\s+)?(?:tạo|đặt)\s+đơn", lower):
         elig.time_reference_mode = TimeReferenceMode.CREATED_TIME
     else:
@@ -383,34 +578,71 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
         if e_min >= s_min:
             elig.daily_window_start_minute = s_min
             elig.daily_window_end_minute = e_min
+            if "không tính phút cuối" in lower:
+                elig.end_minute_inclusive = False
 
-    day_start_m = re.search(r"từ\s+ngày\s+(?:thứ\s+)?(\d{1,2})", lower)
-    if day_start_m:
-        elig.start_day = min(29, max(0, int(day_start_m.group(1))))
-
-    day_end_m = re.search(
-        r"(?:đến|tới)(?:\s+hết)?(?:\s+\d{1,2}:\d{2})?(?:\s+đầu)?\s+ngày\s+(?:thứ\s+)?(\d{1,2})",
+    cal_range_m = re.search(
+        r"từ\s+ngày\s+(\d{1,2})/(\d{1,2})(?:/\d{4})?\s+(?:đến|tới)(?:\s+hết)?(?:\s+\d{1,2}:\d{2})?(?:\s+đầu)?\s+ngày\s+(\d{1,2})/(\d{1,2})(?:/\d{4})?",
         lower,
     )
-    if day_end_m:
-        d_end = min(30, max(elig.start_day, int(day_end_m.group(1))))
-        elig.end_day = d_end
-        elig.end_day_inclusive = not bool(re.search(r"00:00\s+đầu\s+ngày", lower))
+    if cal_range_m:
+        span_days = _compute_calendar_span_days(
+            int(cal_range_m.group(1)),
+            int(cal_range_m.group(2)),
+            int(cal_range_m.group(3)),
+            int(cal_range_m.group(4)),
+        )
+        if span_days is not None:
+            elig.start_day = 0
+            elig.end_day = min(30, max(0, span_days))
+            elig.end_day_inclusive = not bool(re.search(r"00:00\s+đầu\s+ngày", lower))
+            if span_days > 30:
+                note = (
+                    f"Khoảng ngày lịch ({cal_range_m.group(0)}) dài {span_days} ngày, "
+                    "vượt quá khung 0..30 ngày của PromoIR."
+                )
+                unmodeled.append(note)
+                for ci, cl_item in enumerate(clauses):
+                    if cal_range_m.group() in _reading_text(cl_item.text).lower():
+                        clauses[ci] = cl_item.model_copy(
+                            update={"tier": CoverageTier.UNMODELED, "warning_note": note}
+                        )
+                        break
+    else:
+        day_start_m = re.search(r"từ\s+ngày\s+(?:thứ\s+)?(\d{1,2})(?!/)", lower)
+        if day_start_m:
+            elig.start_day = min(29, max(0, int(day_start_m.group(1))))
+
+        day_end_m = re.search(
+            r"(?:đến|tới)(?:\s+hết)?(?:\s+\d{1,2}:\d{2})?(?:\s+đầu)?\s+ngày\s+(?:thứ\s+)?(\d{1,2})(?!/)",
+            lower,
+        )
+        if day_end_m:
+            d_end = min(30, max(elig.start_day, int(day_end_m.group(1))))
+            elig.end_day = d_end
+            elig.end_day_inclusive = not bool(re.search(r"00:00\s+đầu\s+ngày", lower))
 
     # 9. Usage & Monetary Caps + Clawback + Quota Restore
     day_cap_m = re.search(r"(\d+)\s*(?:lần|lượt|đơn)\s*/\s*ngày", lower)
     if day_cap_m:
         caps.max_uses_per_day = min(20, max(1, int(day_cap_m.group(1))))
 
-    camp_cap_m = re.search(
-        r"(?:duy\s+nhất\s+|tối\s+đa\s+)?0?(\d+)\s*(?:lần|lượt|đơn)\s*"
-        r"(?:/\s*(?:toàn\s+)?(?:chiến\s+dịch|chương\s+trình|khách)|toàn\s+(?:chiến\s+dịch|chương\s+trình)|trong\s+suốt)"
-        r"|tối\s+đa\s+0?(\d+)\s*(?:lần|lượt|đơn)(?!\s*/\s*ngày)",
+    if re.search(
+        r"không\s+giới\s+hạn\s+(?:số\s+)?(?:lượt|lần)(?:\s*/\s*|\s+)(?:toàn\s+)?(?:chiến\s+dịch|chương\s+trình)",
         lower,
-    )
-    if camp_cap_m:
-        raw_cap = camp_cap_m.group(1) or camp_cap_m.group(2)
-        caps.max_uses_campaign = min(50, max(1, int(raw_cap)))
+    ):
+        caps.max_uses_campaign = None
+    else:
+        camp_cap_m = re.search(
+            r"(?:duy\s+nhất\s+|tối\s+đa\s+)?0?(\d+)\s*(?:lần|lượt|đơn)\s*"
+            r"(?:/\s*(?:toàn\s+)?(?:chiến\s+dịch|chương\s+trình|khách)|toàn\s+(?:chiến\s+dịch|chương\s+trình)|trong\s+suốt)"
+            r"|tối\s+đa\s+0?(\d+)\s*(?:lần|lượt|đơn)(?!\s*/\s*ngày)"
+            r"|mỗi\s+khách(?:\s+hàng)?\s+(?:tối đa\s+)?(\d+)\s*(?:lần|lượt)(?!\s*/\s*ngày)",
+            lower,
+        )
+        if camp_cap_m:
+            raw_cap = next(group for group in camp_cap_m.groups() if group is not None)
+            caps.max_uses_campaign = min(50, max(1, int(raw_cap)))
 
     total_user_cap_m = re.search(
         rf"tổng\s+tiền\s+hoàn(?:\s+tích\s+lũy)?\s+tối\s+đa\s+{_MONEY_CAPTURE}",
@@ -426,10 +658,17 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     else:
         caps.monetary_cap_behavior = MonetaryCapBehavior.CLIP
 
-    if "thu hồi 100%" in lower or "thu hồi toàn bộ ưu đãi nếu phát sinh bất kỳ" in lower:
-        caps.clawback_policy = ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND
-    elif "chỉ thu hồi" in lower and "toàn bộ" in lower:
+    if "chỉ thu hồi" in lower and "toàn bộ" in lower:
         caps.clawback_policy = ClawbackPolicy.CLAWBACK_FULL_REFUND_ONLY
+    elif (
+        "thu hồi 100%" in lower
+        or "thu hồi toàn bộ ưu đãi nếu phát sinh bất kỳ" in lower
+        or re.search(
+            r"(?:trả\s+hàng|hoàn\s+đơn|hoàn\s+trả).*?thu\s+hồi\s+toàn\s+bộ",
+            lower,
+        )
+    ):
+        caps.clawback_policy = ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND
     elif "không thu hồi" in lower:
         caps.clawback_policy = ClawbackPolicy.NONE_KEEP_ALL
     else:
@@ -446,7 +685,14 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             enriched_clauses.append(cl)
             continue
 
-        cl_l = cl.text.lower()
+        cl_l = _reading_text(cl.text).lower()
+        if reward.reward_type == RewardType.FIXED and "%" in _NON_REWARD_PERCENT.sub("", cl_l):
+            unmodeled.append(cl.text)
+            enriched_clauses.append(cl.model_copy(update={
+                "tier": CoverageTier.UNMODELED,
+                "warning_note": "Chưa xác định được cách áp dụng tỷ lệ phần trăm trong câu này.",
+            }))
+            continue
         paths: list[str] = []
         summaries: list[str] = []
         if any(w in cl_l for w in ("hoàn", "tặng", "giảm", "%")):
@@ -457,7 +703,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                 summaries.append(f"reward = {reward.rate_bps / 100:g}% (cap={reward.per_tx_cap})")
             else:
                 summaries.append(f"reward = TIERED ({len(reward.tiers)} bậc)")
-        if any(w in cl_l for w in ("đơn", "từ", "trên", "đạt")):
+        if any(w in cl_l for w in ("đơn", "từ", "trên", "đạt", "dưới", "giao dịch")):
             paths.extend(["eligibility.min_amount", "eligibility.order_sequence_mode"])
             op_s = ">=" if elig.threshold_op == ComparisonOp.GTE else ">"
             summaries.append(
@@ -480,6 +726,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             w in cl_l
             for w in (
                 "khách hàng mới",
+                "khách mới",
                 "bạn mới",
                 "ekyc",
                 "định danh",
@@ -487,10 +734,18 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                 "sinh viên",
                 "vip",
                 "vừa đăng ký",
+                "phân khúc",
+                "đối tác bán hàng",
             )
         ):
             paths.append("eligibility.customer_profile")
             summaries.append(f"new_user={elig.require_new_user}, kyc={elig.require_kyc}")
+        if conflict and cl.char_start <= conflict.start() < cl.char_end:
+            paths.append("eligibility.require_new_user")
+            cl = cl.model_copy(update={
+                "tier": CoverageTier.AMBIGUOUS,
+                "warning_note": "Khách cũ có được dùng không?",
+            })
         if any(
             w in cl_l
             for w in (
@@ -547,7 +802,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     return CampaignSpec(
         campaign_id=campaign_id,
         campaign_name="Chiến dịch biên dịch từ Thể lệ",
-        source_text=nfc_text,
+        source_text=source,
         eligibility=elig,
         reward=reward,
         caps_and_lifecycle=caps,
@@ -570,14 +825,17 @@ class VietnamesePromoCompiler:
     ) -> tuple[CampaignSpec, str]:
         """Compile `raw_text` into `(CampaignSpec, engine_used)`.
 
-        Always computes the deterministic parse & exact Unicode-NFC `ClauseCoverageItem`
-        offsets first; if `prefer_llm` is True and a live `StructuredLLMProvider` is
-        configured, invokes Structured LLM with anchor guidance + 2-turn Self-Repair,
+        Always computes exact Unicode-NFC `ClauseCoverageItem` offsets first; if `prefer_llm`
+        is True and a live `StructuredLLMProvider` is configured, invokes Structured LLM with
+        numeric anchors ONLY (no regex draft JSON to prevent anchoring bias!) + 2-turn Self-Repair,
         falling back safely to deterministic grammar compilation on provider failure.
         """
         det_spec = compile_deterministic_vi(raw_text, campaign_id=campaign_id)
-        if not prefer_llm or not self.llm_client.has_live_provider:
+        if not prefer_llm:
             return det_spec, "deterministic-vi-grammar"
+        if not self.llm_client.has_live_provider:
+            det_spec.compilation_degraded = True
+            return det_spec, "deterministic-fallback-degraded"
 
         nfc_text = det_spec.source_text or normalize_nfc(raw_text)
         extracted_amounts = extract_all_vnd_amounts(nfc_text)
@@ -587,10 +845,9 @@ class VietnamesePromoCompiler:
         user_prompt = (
             f'Văn bản Thể lệ gốc:\n"""\n{nfc_text}\n"""\n\n'
             f"Các mệnh đề đã tách:\n{clauses_prompt}\n\n"
-            f"Mốc số tiền VNĐ trích xuất tất định: {extracted_amounts}\n"
-            f"Bản nháp tham chiếu từ bộ phân tích cú pháp: {det_spec.eligibility.model_dump_json()}, "
-            f"{det_spec.reward.model_dump_json()}, {det_spec.caps_and_lifecycle.model_dump_json()}\n"
-            "Hãy kiểm tra kỹ ngữ nghĩa tiếng Việt và xuất JSON `_LLMCompiledCore` chính xác nhất."
+            f"Mốc số tiền VNĐ trích xuất tất định (chỉ dùng kiểm tra hàng nghìn): {extracted_amounts}\n"
+            "Hãy tự đọc hiểu độc lập ngữ nghĩa tiếng Việt (đặc biệt phủ định, loại trừ, ngoại lệ) "
+            "và xuất JSON `_LLMCompiledCore` chính xác nhất. Ghi các clause_id ngoài 12 chiều vào `unmodeled_clause_ids`."
         )
         try:
             llm_core, provider_name = self.llm_client.generate_structured(
@@ -598,11 +855,24 @@ class VietnamesePromoCompiler:
                 system_prompt=_COMPILER_SYSTEM_PROMPT,
                 user_prompt=user_prompt,
             )
+            llm_unmodeled_ids = set(llm_core.unmodeled_clause_ids)
             merged_clauses: list[ClauseCoverageItem] = []
             merged_unmodeled = list(det_spec.unmodeled_clauses)
             for cl in det_spec.clause_coverage:
-                if cl.tier == CoverageTier.UNMODELED:
-                    merged_clauses.append(cl)
+                if cl.tier == CoverageTier.UNMODELED or cl.clause_id in llm_unmodeled_ids:
+                    if cl.text not in merged_unmodeled:
+                        merged_unmodeled.append(cl.text)
+                    merged_clauses.append(
+                        cl.model_copy(
+                            update={
+                                "tier": CoverageTier.UNMODELED,
+                                "mapped_paths": [],
+                                "formal_summary": "",
+                                "warning_note": cl.warning_note
+                                or "Mệnh đề chứa điều kiện ngoài 12 chiều PromoIR — cần người duyệt kiểm tra thủ công.",
+                            }
+                        )
+                    )
                 else:
                     paths = llm_core.clause_paths_by_id.get(cl.clause_id, cl.mapped_paths)
                     summ = llm_core.clause_summaries_by_id.get(cl.clause_id, cl.formal_summary)
@@ -637,4 +907,5 @@ class VietnamesePromoCompiler:
             )
             return compiled, provider_name
         except LLMProviderError:
-            return det_spec, "deterministic-vi-fallback"
+            det_spec.compilation_degraded = True
+            return det_spec, "deterministic-fallback-degraded"

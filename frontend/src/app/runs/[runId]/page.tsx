@@ -83,8 +83,7 @@ export default function PermalinkRunPage() {
 
           <VerificationResultsPanel
             result={data}
-            onApplyConfigPatch={() => {}}
-            onApplyPromisePatch={() => {}}
+            readOnly={true}
             regressionSuite={regSuite}
             onSaveWitnessToRegression={async (w, title) => {
               await api.addRegressionCase(data.campaign_id, {
@@ -102,10 +101,12 @@ export default function PermalinkRunPage() {
               const updated = await api.getRegressionSuite(data.campaign_id);
               setRegSuite(updated);
             }}
-            onRunCiGate={async () => {
+            onRunCiGate={async (ackUnmodeled, reviewerId) => {
               const g = await api.runCiGate(data.campaign_id, {
                 promise_spec: data.promise_spec,
                 candidate_config_spec: data.config_spec,
+                acknowledged_unmodeled_clauses: ackUnmodeled,
+                reviewer_id: reviewerId?.trim() || undefined,
               });
               setCiGate(g);
             }}

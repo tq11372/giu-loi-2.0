@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertOctagon,
@@ -25,22 +25,25 @@ import type {
   VerifyEquivalenceResponse,
 } from "@/generated/api-types";
 import {
+  BANK_STATUS_LABELS,
   CATEGORY_LABELS,
   formatMinuteOfDay,
   formatVnd,
+  SEGMENT_LABELS,
   SOURCE_LABELS,
   STATUS_LABELS,
 } from "@/lib/api";
 
 interface VerificationResultsPanelProps {
   result: VerifyEquivalenceResponse;
-  onApplyConfigPatch: (patchedConfig: CampaignSpec) => void;
-  onApplyPromisePatch: (rewrittenText: string, patchedPromise: CampaignSpec) => void;
+  onApplyConfigPatch?: (patchedConfig: CampaignSpec) => void;
+  onApplyPromisePatch?: (rewrittenText: string, patchedPromise: CampaignSpec) => void;
   regressionSuite: RegressionSuiteResponse | null;
   onSaveWitnessToRegression: (witness: CounterexampleWitness, title: string) => void;
   onDeleteRegressionCase: (testId: string) => void;
-  onRunCiGate: (ackUnmodeled: boolean) => void;
+  onRunCiGate: (ackUnmodeled: boolean, reviewerId?: string) => void;
   ciGateResult: CiGateResponse | null;
+  readOnly?: boolean;
 }
 
 function WitnessReceiptCard({
@@ -68,8 +71,8 @@ function WitnessReceiptCard({
         <div className="flex flex-wrap items-center gap-2.5">
           <span className={`rounded-md px-2.5 py-1 text-xs font-bold ${badgeStyle}`}>
             {isBroken
-              ? "🚨 RỦI RO THẤT HỨA (Khách nhận thấp hơn thể lệ)"
-              : "💀 LỖ HỔNG RÒ RỈ NGÂN SÁCH (Chi vượt thể lệ)"}
+              ? "Khách nhận ít hơn thể lệ"
+              : "Cấu hình chi vượt thể lệ"}
           </span>
           <span className="text-xs font-semibold">
             Chuỗi phản ví dụ ngắn nhất: {witness.transactions.length} giao dịch · Lệch{" "}
@@ -79,7 +82,7 @@ function WitnessReceiptCard({
           </span>
           {witness.verified_by_python_oracle && (
             <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-300">
-              <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Đã đối chứng Python Oracle
+              <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Đã tính lại số tiền
             </span>
           )}
         </div>
@@ -101,9 +104,14 @@ function WitnessReceiptCard({
         <span>·</span>
         <span>{witness.customer.kyc_verified ? "Đã eKYC" : "Chưa eKYC"}</span>
         <span>·</span>
-        <span>Liên kết NH: {witness.customer.linked_bank_status}</span>
+        <span>
+          Liên kết NH:{" "}
+          {BANK_STATUS_LABELS[witness.customer.linked_bank_status ?? "LINKED_EXISTING"]}
+        </span>
         <span>·</span>
-        <span>Phân khúc: {witness.customer.segment}</span>
+        <span>
+          Phân khúc: {SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}
+        </span>
       </div>
 
       <div className="overflow-x-auto">
@@ -133,6 +141,8 @@ function WitnessReceiptCard({
                       {formatMinuteOfDay(tx.created_minute ?? 720)}
                       {(tx.payment_lag_minutes ?? 0) > 0 &&
                         ` (+${tx.payment_lag_minutes}p trễ thanh toán)`}
+                      {(tx.refund_lag_minutes ?? 0) > 0 &&
+                        ` (+${tx.refund_lag_minutes}p hoàn tiền xen kẽ)`}
                     </div>
                   </td>
 
@@ -235,6 +245,7 @@ export function VerificationResultsPanel({
   onDeleteRegressionCase,
   onRunCiGate,
   ciGateResult,
+  readOnly = false,
 }: VerificationResultsPanelProps) {
   const [patchTab, setPatchTab] = useState<"CONFIG_FIX" | "PROMISE_REWRITE">(
     "CONFIG_FIX",
@@ -247,6 +258,12 @@ export function VerificationResultsPanel({
   const [showRoundTrip, setShowRoundTrip] = useState(false);
   const [showImpactSim, setShowImpactSim] = useState(false);
   const [ackUnmodeled, setAckUnmodeled] = useState(false);
+  const [reviewerId, setReviewerId] = useState("");
+
+  // Reset manual orange-clause acknowledgement whenever the verified snapshot changes!
+  useEffect(() => {
+    setAckUnmodeled(false);
+  }, [result.run_id]);
 
   const {
     verification,
@@ -308,26 +325,22 @@ export function VerificationResultsPanel({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-extrabold text-slate-900">
                   {isInconclusive
-                    ? `CHƯA ĐỦ PHẠM VI KẾT LUẬN TƯƠNG ĐƯƠNG (CẦN K ≥ ${verification.required_min_horizon ?? 5} HOẶC DUYỆT THỦ CÔNG)`
+                    ? `Chưa thể kết luận trong phạm vi đã kiểm tra`
                     : verification.is_equivalent
-                      ? `TƯƠNG ĐƯƠNG TOÁN HỌC TRONG PHẠM VI K ≤ ${verification.max_tx_horizon_checked} GIAO DỊCH (12 Chiều PromoIR)`
+                      ? `Cùng số tiền trong phạm vi ${verification.max_tx_horizon_checked} giao dịch`
                       : verification.risk_type === "BROKEN_PROMISE"
-                        ? "PHÁT HIỆN LỖI THẤT HỨA VỚI KHÁCH HÀNG (BROKEN PROMISE)"
+                        ? "Khách nhận ít hơn thể lệ"
                         : verification.risk_type === "PROMO_EXPLOIT"
                           ? "PHÁT HIỆN LỖ HỔNG RÒ RỈ NGÂN SÁCH (PROMO EXPLOIT)"
-                          : "PHÁT HIỆN LỆCH NGỮ NGHĨA HAI CHIỀU (VỪA THIỆT KHÁCH VỪA RÒ QUỸ)"}
+                          : "Có trường hợp khách nhận thiếu và trường hợp hệ thống chi thừa"}
                 </h3>
-                <span className="rounded-full bg-white/90 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-700 ring-1 ring-slate-300">
-                  Z3: {verification.solve_time_ms} ms · Phạm vi K ≤{" "}
-                  {verification.max_tx_horizon_checked}
-                </span>
               </div>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
                 {isInconclusive
                   ? verification.soundness_notice_vi
                   : dual_patch.executive_summary_vi}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-600">
+              <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary><p className="my-2">Z3 {verification.solve_time_ms} ms · K ≤ {verification.max_tx_horizon_checked} · đối chứng Python Oracle trên phản ví dụ.</p>
                 <span className="rounded bg-white/80 px-2 py-0.5 ring-1 ring-slate-200">
                   Đầu vào:{" "}
                   {result.input_source_mode === "PRESET_CURATED_IR"
@@ -339,7 +352,7 @@ export function VerificationResultsPanel({
                     Phiên bản IR: #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
                   </span>
                 )}
-              </div>
+              </details>
             </div>
           </div>
 
@@ -572,16 +585,22 @@ export function VerificationResultsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <span className="text-xs font-medium text-emerald-700">
                   {dual_patch.config_patch_verified_equivalent
-                    ? `✓ Z3 Closed-Loop: Đã xác nhận tương đương với IR Thể lệ (K ≤ ${verification.max_tx_horizon_checked})`
+                    ? `✓ Đã đối chiếu lại với thể lệ (số giao dịch ≤ ${verification.max_tx_horizon_checked})`
                     : "⚠ Bản vá vượt phạm vi K hiện tại — cần tăng K để xác nhận hết hạn mức lượt"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onApplyConfigPatch(dual_patch.patched_config_spec)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
-                >
-                  <CheckCircle2 className="h-4 w-4" /> Áp dụng Bản vá Cấu hình & Chạy lại
-                </button>
+                {!readOnly && onApplyConfigPatch ? (
+                  <button
+                    type="button"
+                    onClick={() => onApplyConfigPatch(dual_patch.patched_config_spec)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Áp dụng Bản vá Cấu hình & Chạy lại
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Chế độ xem ảnh chụp cố định (Permalink) — quay về Ops Studio để chỉnh sửa
+                  </span>
+                )}
               </div>
             </div>
           ) : (
@@ -596,25 +615,31 @@ export function VerificationResultsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {dual_patch.promise_patch_verified_equivalent ? (
                   <span className="text-xs font-semibold text-emerald-700">
-                    ✓ Đã biên dịch ngược lại câu văn này từ đầu & xác nhận khớp Cấu hình trong Z3
+                    ✓ Đã biên dịch ngược lại câu văn này từ đầu & xác nhận khớp cấu hình
                   </span>
                 ) : (
                   <span className="text-xs font-semibold text-amber-800">
                     ⚠ Cần người duyệt kiểm tra lại câu chữ trước khi ban hành (biên dịch tự động chưa khớp toàn phần)
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onApplyPromisePatch(
-                      dual_patch.rewritten_promise_text_vi,
-                      dual_patch.patched_promise_spec,
-                    )
-                  }
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800"
-                >
-                  Cập nhật Thể lệ theo bản viết lại & Biên dịch lại
-                </button>
+                {!readOnly && onApplyPromisePatch ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onApplyPromisePatch(
+                        dual_patch.rewritten_promise_text_vi,
+                        dual_patch.patched_promise_spec,
+                      )
+                    }
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800"
+                  >
+                    Cập nhật Thể lệ theo bản viết lại & Biên dịch lại
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Chế độ xem ảnh chụp cố định (Permalink)
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -635,14 +660,25 @@ export function VerificationResultsPanel({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {hasUnmodeledWarning && (
-              <label className="flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-950">
-                <input
-                  type="checkbox"
-                  checked={ackUnmodeled}
-                  onChange={(e) => setAckUnmodeled(e.target.checked)}
-                />
-                Đã duyệt thủ công mệnh đề màu cam
-              </label>
+              <>
+                <label className="flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-950">
+                  <input
+                    type="checkbox"
+                    checked={ackUnmodeled}
+                    onChange={(e) => setAckUnmodeled(e.target.checked)}
+                  />
+                  Đã duyệt thủ công mệnh đề màu cam
+                </label>
+                {ackUnmodeled && (
+                  <input
+                    type="text"
+                    value={reviewerId}
+                    onChange={(e) => setReviewerId(e.target.value)}
+                    placeholder="Tên/Email người duyệt (Audit Log)"
+                    className="rounded-lg border border-orange-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  />
+                )}
+              </>
             )}
             {regressionSuite && regressionSuite.cases.length > 0 && (
               <button
@@ -653,15 +689,23 @@ export function VerificationResultsPanel({
                 <FileCode2 className="h-3.5 w-3.5" />{" "}
                 {showPytestModal
                   ? "Ẩn mã Test xuất ra"
-                  : "Xuất Test (Pytest / JUnit 5 / Go / Postman)"}
+                  : "Xuất Test Độc Lập (Pytest / Java / Go / Postman)"}
               </button>
             )}
+            <input
+              type="text"
+              value={reviewerId}
+              onChange={(e) => setReviewerId(e.target.value)}
+              placeholder="Mã/Email người duyệt (audit log)"
+              aria-label="Mã hoặc email người duyệt cổng CI"
+              className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
             <button
               type="button"
-              onClick={() => onRunCiGate(ackUnmodeled)}
+              onClick={() => onRunCiGate(ackUnmodeled, reviewerId.trim() || undefined)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
             >
-              <Play className="h-3.5 w-3.5 text-emerald-400" /> Chạy CI/CD Pre-Publish Gate
+              <Play className="h-3.5 w-3.5 text-emerald-400" /> Kiểm tra trước khi phát hành
             </button>
           </div>
         </div>
@@ -692,7 +736,11 @@ export function VerificationResultsPanel({
                 </span>
               </div>
               <span className="font-mono text-[11px] opacity-80">
-                Hash kiểm định: #{ciGateResult.promise_spec_hash} ↔ #
+                {ciGateResult.audit_id ? `Audit: ${ciGateResult.audit_id} · ` : ""}
+                {ciGateResult.verified_reviewer
+                  ? `Người duyệt: ${ciGateResult.verified_reviewer} · `
+                  : ""}
+                Mã phiên bản: #{ciGateResult.promise_spec_hash} ↔ #
                 {ciGateResult.config_spec_hash} · Hồi quy:{" "}
                 {ciGateResult.regression_passed_count} đạt /{" "}
                 {ciGateResult.regression_failed_count} trượt
@@ -761,9 +809,9 @@ export function VerificationResultsPanel({
               <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
                 {(
                   [
-                    ["PYTEST", "Python (pytest chạy độc lập)"],
-                    ["JUNIT5", "Java 21 (JUnit 5)"],
-                    ["GOTEST", "Golang (go test)"],
+                    ["PYTEST", "Python (pytest độc lập)"],
+                    ["JUNIT5", "Java 21 (JUnit 5 độc lập)"],
+                    ["GOTEST", "Golang (go test độc lập)"],
                     ["POSTMAN", "Postman Collection v2.1"],
                   ] as const
                 ).map(([k, label]) => (

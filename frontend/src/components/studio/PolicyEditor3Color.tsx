@@ -40,9 +40,10 @@ export function PolicyEditor3Color({
   const [activeClauseId, setActiveClauseId] = useState<string | null>(null);
   const activeClause = clauseCoverage.find((c) => c.clause_id === activeClauseId) || null;
 
-  // Render exact UTF-16 slices (`String.prototype.slice` uses UTF-16 code units!)
+  // Normalize to Unicode NFC BEFORE slicing UTF-16 offsets so macOS NFD paste never drifts!
   const renderHighlightedText = () => {
     if (!clauseCoverage.length) return null;
+    const nfcText = promiseText.normalize("NFC");
     const segments: React.ReactNode[] = [];
     let cursor = 0;
 
@@ -56,12 +57,12 @@ export function PolicyEditor3Color({
       if (s > cursor) {
         segments.push(
           <span key={`gap-${cursor}`} className="text-slate-500">
-            {promiseText.slice(cursor, s)}
+            {nfcText.slice(cursor, s)}
           </span>,
         );
       }
 
-      const sliceText = promiseText.slice(s, e) || cl.text;
+      const sliceText = nfcText.slice(s, e) || cl.text;
       let styleClass =
         "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-300 hover:bg-emerald-100";
       let badgeDot = "bg-emerald-500";
@@ -83,7 +84,7 @@ export function PolicyEditor3Color({
             setActiveClauseId(activeClauseId === cl.clause_id ? null : cl.clause_id)
           }
           className={`inline rounded-md px-1.5 py-0.5 text-left text-sm leading-relaxed transition ${styleClass}`}
-          title={cl.formal_summary || cl.warning_note || "Nhấn để xem chi tiết ánh xạ toán học"}
+          title={cl.formal_summary || cl.warning_note || "Nhấn để xem chi tiết ánh xạ quy tắc"}
         >
           <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${badgeDot}`} />
           {sliceText}
@@ -92,10 +93,10 @@ export function PolicyEditor3Color({
       cursor = Math.max(cursor, e);
     }
 
-    if (cursor < promiseText.length) {
+    if (cursor < nfcText.length) {
       segments.push(
         <span key="tail" className="text-slate-500">
-          {promiseText.slice(cursor)}
+          {nfcText.slice(cursor)}
         </span>,
       );
     }
@@ -112,7 +113,7 @@ export function PolicyEditor3Color({
               1
             </span>
             <h2 className="text-sm font-bold text-slate-900">
-              THỂ LỆ KHÁCH HÀNG ĐỌC (Lời Hứa Tiếng Việt)
+              Thể lệ khách hàng đọc
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -126,13 +127,14 @@ export function PolicyEditor3Color({
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
         >
           <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
-          {isAnalyzing ? "Đang phân tích..." : "Phân tích Ngữ nghĩa & Dò Mơ hồ"}
+          {isAnalyzing ? "Đang phân tích..." : "Đọc thể lệ và tìm chỗ cần làm rõ"}
         </button>
       </div>
 
       {/* Editable Vietnamese T&C Box */}
       <div className="p-4">
         <textarea
+          aria-label="Thể lệ khách hàng đọc"
           value={promiseText}
           onChange={(e) => onPromiseTextChange(e.target.value)}
           rows={4}
@@ -149,7 +151,7 @@ export function PolicyEditor3Color({
               </span>
               <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-medium">
                 <span className="inline-flex items-center gap-1 text-emerald-800">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Đã kiểm chứng Z3
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Đã ghi nhận điều kiện
                 </span>
                 <span className="inline-flex items-center gap-1 text-amber-800">
                   <span className="h-2 w-2 rounded-full bg-amber-500" /> Mơ hồ cần chốt
@@ -174,7 +176,7 @@ export function PolicyEditor3Color({
                 </div>
                 {activeClause.formal_summary && (
                   <p className="mt-1 font-mono text-emerald-700">
-                    ∀ tx: {activeClause.formal_summary}
+                    Quy tắc đối chiếu: {activeClause.formal_summary}
                   </p>
                 )}
                 {activeClause.warning_note && (
@@ -196,7 +198,7 @@ export function PolicyEditor3Color({
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800">
               <HelpCircle className="h-4 w-4 text-amber-600" />
               <span>
-                Phát hiện {ambiguityQuestions.length} điểm Mơ hồ Ngữ nghĩa (Z3 chứng minh tạo ra tiền khác nhau!)
+                Phát hiện {ambiguityQuestions.length} điều kiện cần làm rõ để tính đúng tiền
               </span>
             </div>
 
@@ -222,7 +224,7 @@ export function PolicyEditor3Color({
 
                   <p className="mt-1.5 rounded-md bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 ring-1 ring-amber-200">
                     <Sparkles className="mr-1 inline h-3 w-3 text-amber-600" />
-                    Tình huống Z3 đối chứng: {q.concrete_scenario_vi}
+                    {q.concrete_scenario_vi}
                   </p>
 
                   <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -243,13 +245,13 @@ export function PolicyEditor3Color({
                           <span className="font-semibold">
                             Phương án {optKey}: {opt.label_vi}
                           </span>
-                          <span
+                          {opt.payout_in_example_vnd != null && <span
                             className={`mt-1.5 inline-block font-mono text-[11px] font-bold ${
                               chosen ? "text-emerald-300" : "text-emerald-700"
                             }`}
                           >
-                            → Ví dụ trên nhận: {formatVnd(opt.payout_in_example_vnd)}
-                          </span>
+                            Ví dụ trên nhận {formatVnd(opt.payout_in_example_vnd)}
+                          </span>}
                         </button>
                       );
                     })}

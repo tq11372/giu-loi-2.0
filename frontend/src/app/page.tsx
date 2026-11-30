@@ -1,13 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   FilePlus2,
-  HelpCircle,
   RefreshCw,
-  Sparkles,
   Zap,
 } from "lucide-react";
 import type {
@@ -26,16 +24,15 @@ import { SchemaDrivenRuleBuilder } from "@/components/studio/SchemaDrivenRuleBui
 import { EnterprisePowerTools } from "@/components/studio/EnterprisePowerTools";
 import { VerificationResultsPanel } from "@/components/results/VerificationResultsPanel";
 
-type CategoryFilter =
-  | "ALL"
-  | "PROMO_EXPLOIT"
-  | "BROKEN_PROMISE"
-  | "BIDIRECTIONAL"
-  | "EQUIVALENT";
+import { CampaignProof } from "@/components/studio/CampaignProof";
+import { CompilerComparison, type CompileMeasurement } from "@/components/studio/CompilerComparison";
+
+const SAMPLE_TEXT = "don tu 145k giam 12%, max 22k, moi kh 1 lan thoi nha";
 
 export default function OpsStudioPage() {
   const [scenarios, setScenarios] = useState<GoldenSeedScenario[]>([]);
-  const [filter, setFilter] = useState<CategoryFilter>("ALL");
+  const [measurement, setMeasurement] = useState<CompileMeasurement | null>(null);
+  const [loadingPresets, setLoadingPresets] = useState(true);
   const [activeScenarioId, setActiveScenarioId] = useState<string>("");
   const [campaignId, setCampaignId] = useState<string>("camp-s09");
 
@@ -61,6 +58,8 @@ export default function OpsStudioPage() {
   );
   const [configHint, setConfigHint] = useState<string>("");
   const [maxHorizon, setMaxHorizon] = useState<number>(4);
+  const [allowInterleavedRefunds, setAllowInterleavedRefunds] =
+    useState<boolean>(false);
 
   const [verifyResult, setVerifyResult] =
     useState<VerifyEquivalenceResponse | null>(null);
@@ -73,6 +72,44 @@ export default function OpsStudioPage() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Monotonic request counter prevents out-of-order slow async responses overwriting newer edits
+  const requestSeqRef = useRef<number>(0);
+  const liveEditor = useRef<HTMLDivElement | null>(null);
+  const scrollToText = () => {
+    requestAnimationFrame(() => {
+      liveEditor.current?.scrollIntoView({ block: "start" });
+      liveEditor.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    });
+  };
+
+  const invalidate = () => {
+    ++requestSeqRef.current;
+    setIsAnalyzing(false);
+    setIsVerifying(false);
+    setVerifyResult(null);
+    setCiGateResult(null);
+  };
+
+  const readLiveText = async (text: string, config: CampaignSpec, id: string, seq: number) => {
+    const started = performance.now();
+    const body = { promise_text_vi: text, config_spec: config, campaign_id: id, include_comparison: true };
+    const parsed = await api.parseAndCheckAmbiguity(body);
+    if (seq !== requestSeqRef.current) return null;
+    setMeasurement({
+      spec: parsed.compiled_promise_spec,
+      elapsedMs: performance.now() - started,
+      providerMs: parsed.provider_latency_ms,
+      engine: parsed.compiler_engine,
+      grammar: parsed.comparison,
+    });
+    setCompiledPromiseSpec(parsed.compiled_promise_spec);
+    setCompilerEngine(parsed.compiler_engine);
+    setClauseCoverage(parsed.clause_coverage);
+    setAmbiguityQuestions(parsed.ambiguity_questions);
+    setSelectedResolutions({});
+    return parsed;
+  };
+
   const loadRegression = useCallback(async (cid: string) => {
     try {
       const suite = await api.getRegressionSuite(cid);
@@ -84,9 +121,12 @@ export default function OpsStudioPage() {
 
   const loadPresetScenario = useCallback(
     async (sc: GoldenSeedScenario) => {
+      const seq = ++requestSeqRef.current;
       setErrorMsg(null);
       setCiGateResult(null);
       setHasUnsavedEdits(false);
+      setVerifyResult(null);
+      setMeasurement(null);
       setBypassAmbiguityWarning(false);
       setActiveScenarioId(sc.scenario_id);
       const cid = sc.scenario_id.toLowerCase();
@@ -100,11 +140,15 @@ export default function OpsStudioPage() {
       setIsAnalyzing(true);
       setIsVerifying(true);
       try {
+        // Use deterministic grammar (`prefer_llm: false`) for curated presets so browsing presets
+        // NEVER wastes live Gemini/OpenAI quota!
         const parsed = await api.parseAndCheckAmbiguity({
           promise_text_vi: sc.promise_text_vi,
           config_spec: sc.config_spec,
           campaign_id: cid,
+          prefer_llm: false,
         });
+        if (seq !== requestSeqRef.current) return;
         setCompiledPromiseSpec(sc.promise_spec);
         setCompilerEngine("preset-curated-ir");
         setClauseCoverage(parsed.clause_coverage);
@@ -115,31 +159,37 @@ export default function OpsStudioPage() {
           config_spec: sc.config_spec,
           campaign_id: cid,
           max_horizon: maxHorizon,
+          prefer_llm: false,
           input_source_mode: "PRESET_CURATED_IR",
         });
+        if (seq !== requestSeqRef.current) return;
         setVerifyResult(ver);
         await loadRegression(cid);
       } catch (err) {
+        if (seq !== requestSeqRef.current) return;
         setErrorMsg(
           err instanceof Error
             ? err.message
             : "Không thể kết nối máy chủ kiểm chứng.",
         );
       } finally {
-        setIsAnalyzing(false);
-        setIsVerifying(false);
+        if (seq === requestSeqRef.current) {
+          setIsAnalyzing(false);
+          setIsVerifying(false);
+        }
       }
     },
     [loadRegression, maxHorizon],
   );
 
   useEffect(() => {
+    const seq = requestSeqRef.current;
     api
       .listScenarios()
       .then((list) => {
         setScenarios(list);
         const sig = list.find((s) => s.scenario_id.startsWith("S09_")) || list[0];
-        if (sig) {
+        if (sig && seq === requestSeqRef.current) {
           void loadPresetScenario(sig);
         }
       })
@@ -149,37 +199,34 @@ export default function OpsStudioPage() {
             ? err.message
             : "Chưa kết nối được FastAPI Backend tại cổng 8000.",
         );
-      });
+      }).finally(() => setLoadingPresets(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleAnalyzeText = async (forceLive = true) => {
+  const handleAnalyzeText = async (text = promiseText) => {
+    const seq = ++requestSeqRef.current;
     setErrorMsg(null);
     setCiGateResult(null);
     setVerifyResult(null);
+    setMeasurement(null);
+    setCompiledPromiseSpec(null);
+    setCompilerEngine("");
     setHasUnsavedEdits(false);
     setBypassAmbiguityWarning(false);
-    if (forceLive) {
-      setInputSourceMode("LIVE_TEXT_COMPILER");
-    }
+    setInputSourceMode("LIVE_TEXT_COMPILER");
+    setIsVerifying(false);
     setIsAnalyzing(true);
     try {
-      const parsed = await api.parseAndCheckAmbiguity({
-        promise_text_vi: promiseText,
-        config_spec: configSpec,
-        campaign_id: campaignId,
-      });
-      setCompiledPromiseSpec(parsed.compiled_promise_spec);
-      setCompilerEngine(parsed.compiler_engine);
-      setClauseCoverage(parsed.clause_coverage);
-      setAmbiguityQuestions(parsed.ambiguity_questions);
-      setSelectedResolutions({});
+      await readLiveText(text, configSpec, campaignId, seq);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi phân tích văn bản thể lệ.",
       );
     } finally {
-      setIsAnalyzing(false);
+      if (seq === requestSeqRef.current) {
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -187,6 +234,7 @@ export default function OpsStudioPage() {
     ambiguityId: string,
     choice: "A" | "B",
   ) => {
+    const seq = ++requestSeqRef.current;
     const nextRes = { ...selectedResolutions, [ambiguityId]: choice };
     setSelectedResolutions(nextRes);
     setCiGateResult(null);
@@ -199,11 +247,13 @@ export default function OpsStudioPage() {
         ambiguity_questions: ambiguityQuestions,
         resolutions: nextRes,
       });
+      if (seq !== requestSeqRef.current) return;
       setCompiledPromiseSpec(res.resolved_promise_spec);
       if (res.resolved_promise_spec.clause_coverage) {
         setClauseCoverage(res.resolved_promise_spec.clause_coverage);
       }
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi cập nhật lựa chọn làm rõ.",
       );
@@ -220,32 +270,26 @@ export default function OpsStudioPage() {
     overrideText?: string,
     overrideMode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER",
   ) => {
+    const seq = ++requestSeqRef.current;
     setErrorMsg(null);
     setCiGateResult(null);
+    setVerifyResult(null);
     setHasUnsavedEdits(false);
     setIsVerifying(true);
     try {
-      const activeText = overrideText ?? promiseText;
+      const activeText = (overrideText ?? promiseText).normalize("NFC");
       const activeCfg = overrideConfig ?? configSpec;
       const activeMode = overrideMode ?? inputSourceMode;
 
       let pSpec = overridePromise ?? compiledPromiseSpec;
+      const specTextNfc = pSpec?.source_text?.normalize("NFC");
       if (
         activeMode === "LIVE_TEXT_COMPILER" &&
-        (!pSpec || pSpec.source_text !== activeText)
+        (!pSpec || specTextNfc !== activeText)
       ) {
-        const parsed = await api.parseAndCheckAmbiguity({
-          promise_text_vi: activeText,
-          config_spec: activeCfg,
-          campaign_id: campaignId,
-        });
+        const parsed = await readLiveText(activeText, activeCfg, campaignId, seq);
+        if (!parsed) return;
         pSpec = parsed.compiled_promise_spec;
-        setCompiledPromiseSpec(pSpec);
-        setCompilerEngine(parsed.compiler_engine);
-        setClauseCoverage(parsed.clause_coverage);
-        setAmbiguityQuestions(parsed.ambiguity_questions);
-        setSelectedResolutions({});
-
         if (parsed.ambiguity_questions.length > 0 && !bypassAmbiguityWarning) {
           setIsVerifying(false);
           return;
@@ -259,206 +303,90 @@ export default function OpsStudioPage() {
         config_spec: activeCfg,
         campaign_id: campaignId,
         max_horizon: maxHorizon,
+        allow_interleaved_refunds: allowInterleavedRefunds,
         input_source_mode: activeMode,
       });
+      if (seq !== requestSeqRef.current) return;
       setVerifyResult(ver);
-      setCompilerEngine(ver.compiler_engine_used ?? compilerEngine);
       await loadRegression(campaignId);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Lỗi chạy kiểm chứng tương đương Z3.",
+          : "Không thể đối chiếu số tiền của chiến dịch.",
       );
     } finally {
-      setIsVerifying(false);
+      if (seq === requestSeqRef.current) {
+        setIsVerifying(false);
+      }
     }
   };
 
-  const handleLoadAmbiguityDemo = async () => {
-    setActiveScenarioId("AMBIGUOUS_LIVE_TEST");
-    const cid = "camp-ambiguous-live";
-    setCampaignId(cid);
-    const raw = "Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ.";
-    setPromiseText(raw);
-    setInputSourceMode("LIVE_TEXT_COMPILER");
-    setBypassAmbiguityWarning(false);
-    const cfg = createBlankCampaignSpec(cid);
-    setConfigSpec(cfg);
-    setConfigHint(
-      "Phép thử câu chữ mơ hồ: Hệ thống dừng lại hỏi làm rõ câu mơ hồ kèm ví dụ lệch tiền từ Z3 trước khi cho phép phán quyết!",
-    );
-    setVerifyResult(null);
-    setCiGateResult(null);
-    setHasUnsavedEdits(false);
-    setIsAnalyzing(true);
-    try {
-      const parsed = await api.parseAndCheckAmbiguity({
-        promise_text_vi: raw,
-        config_spec: cfg,
-        campaign_id: cid,
-      });
-      setCompiledPromiseSpec(parsed.compiled_promise_spec);
-      setCompilerEngine(parsed.compiler_engine);
-      setClauseCoverage(parsed.clause_coverage);
-      setAmbiguityQuestions(parsed.ambiguity_questions);
-      setSelectedResolutions({});
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Lỗi chạy phép thử mơ hồ.",
-      );
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
-  const handleResetBlank = () => {
-    setActiveScenarioId("CUSTOM_BLANK");
-    const cid = "camp-custom";
-    setCampaignId(cid);
-    setPromiseText(
-      "Người vừa đăng ký tài khoản, mua đơn online đầu tiên từ 200.000đ bằng Ví MoMo được giảm 10% tối đa 30.000đ.",
-    );
+  const openText = (sample: string, run: boolean) => {
+    invalidate();
+    setActiveScenarioId("");
+    setCampaignId("camp-custom");
+    setPromiseText(sample);
     setInputSourceMode("LIVE_TEXT_COMPILER");
     setCompiledPromiseSpec(null);
     setCompilerEngine("");
+    setMeasurement(null);
     setClauseCoverage([]);
     setAmbiguityQuestions([]);
     setSelectedResolutions({});
     setBypassAmbiguityWarning(false);
-    setConfigSpec(createBlankCampaignSpec(cid));
-    setConfigHint(
-      "Chế độ nhập câu mới đi trọn đường ống (Live Text → Compiler → Z3 → Oracle).",
-    );
-    setVerifyResult(null);
-    setCiGateResult(null);
     setHasUnsavedEdits(false);
+    setErrorMsg(null);
+    setRegressionSuite(null);
+    const cfg = createBlankCampaignSpec("camp-custom");
+    setConfigSpec(cfg);
+    setConfigHint("Cấu hình khởi đầu. Hãy thay bằng điều kiện mà hệ thống của bạn đang dùng.");
+    scrollToText();
+    if (run) {
+      const seq = requestSeqRef.current;
+      setIsAnalyzing(true);
+      void readLiveText(sample, cfg, "camp-custom", seq)
+        .then(parsed => {
+          if (parsed) requestAnimationFrame(() => document.getElementById("doi-chieu-cach-doc")?.scrollIntoView({ block: "start" }));
+        })
+        .catch((err: unknown) => {
+          if (seq === requestSeqRef.current) setErrorMsg(err instanceof Error ? err.message : "Không thể đọc thể lệ.");
+        })
+        .finally(() => { if (seq === requestSeqRef.current) setIsAnalyzing(false); });
+    }
   };
 
-  const filteredScenarios = scenarios.filter((s) =>
-    filter === "ALL" ? true : s.category_tag === filter,
-  );
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-6">
-      {/* Compact Header & Scenario Selector */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h1 className="text-base font-extrabold text-slate-900">
-              BÀN LÀM VIỆC KIỂM CHỨNG CHIẾN DỊCH TRƯỚC PHÁT HÀNH (FINTECH OPS STUDIO)
-            </h1>
-            <p className="text-xs text-slate-500">
-              Đối chiếu văn bản Thể lệ tiếng Việt và Cấu hình hệ thống bằng Z3 SMT + Python Oracle
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleLoadAmbiguityDemo()}
-              className="inline-flex items-center gap-1.5 rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 transition hover:bg-amber-100"
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-amber-600" /> Phép thử Câu Mơ Hồ
-            </button>
-            <button
-              type="button"
-              onClick={handleResetBlank}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-            >
-              <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" /> Nhập câu mới (Live Pipeline)
-            </button>
-          </div>
-        </div>
-
-        {/*Provenance Strip */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-slate-700">Nguồn đầu vào Z3 hiện tại:</span>
-            {inputSourceMode === "PRESET_CURATED_IR" ? (
-              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-semibold text-indigo-900">
-                Preset mẫu (IR chuẩn hóa sẵn để tái lập nhanh)
-              </span>
-            ) : (
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-900">
-                Biên dịch trực tiếp từ văn bản ({compilerEngine || "sẵn sàng"})
-              </span>
-            )}
-          </div>
-          {inputSourceMode === "PRESET_CURATED_IR" && (
-            <button
-              type="button"
-              onClick={() => {
-                setInputSourceMode("LIVE_TEXT_COMPILER");
-                setCompiledPromiseSpec(null);
-                void handleAnalyzeText(true);
-              }}
-              className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"
-            >
-              <RefreshCw className="h-3 w-3" /> Chuyển sang biên dịch trực tiếp từ văn bản này
-            </button>
-          )}
-        </div>
-
-        {/* Category Filter Tabs */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
-          {(
-            [
-              ["ALL", "Tất cả mẫu (15)"],
-              ["PROMO_EXPLOIT", "💀 Rò rỉ ngân sách (5)"],
-              ["BROKEN_PROMISE", "🚨 Thất hứa (5)"],
-              ["BIDIRECTIONAL", "⚖️ Lệch 2 chiều (2)"],
-              ["EQUIVALENT", "✅ Tương đương (3)"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`rounded-full px-2.5 py-1 font-semibold transition ${
-                filter === key
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
-          {filteredScenarios.map((sc) => {
-            const selected = activeScenarioId === sc.scenario_id;
-            return (
-              <button
-                key={sc.scenario_id}
-                type="button"
-                onClick={() => void loadPresetScenario(sc)}
-                className={`shrink-0 rounded-xl border px-3 py-1.5 text-left text-xs transition ${
-                  selected
-                    ? "border-slate-900 bg-slate-900 text-white shadow-sm"
-                    : "border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-400 hover:bg-white"
-                }`}
-              >
-                <div className="font-mono text-[10px] opacity-75">
-                  {sc.scenario_id}
-                </div>
-                <div className="mt-0.5 max-w-[240px] truncate font-bold">
-                  {sc.title_vi}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {errorMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
+    <div className="mx-auto max-w-[1280px] space-y-4 px-3 py-3 sm:px-6 sm:py-5">
+      <CampaignProof
+        result={verifyResult}
+        loading={loadingPresets || isAnalyzing || isVerifying}
+        message={errorMsg ?? (unresolvedCount ? "Hãy chốt các điều kiện còn mơ hồ trước khi đối chiếu." : "Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền.")}
+        onTryText={() => openText(SAMPLE_TEXT, true)}
+      />
+      <section aria-label="Chọn thể lệ" className="flex flex-wrap items-center gap-2">
+        <label className="flex min-w-0 flex-1 flex-col text-xs font-semibold sm:max-w-lg">
+          Chọn kịch bản mẫu ({scenarios.length || 15})
+          <select className="mt-1 w-full min-w-0 truncate rounded-lg border border-slate-300 bg-white p-2.5 text-sm" value={activeScenarioId}
+            onChange={e => {
+              const scenario = scenarios.find(sc => sc.scenario_id === e.target.value);
+              if (scenario) void loadPresetScenario(scenario);
+            }}>
+            <option value="">{loadingPresets ? "Đang tải kịch bản…" : "Chọn một tình huống"}</option>
+            {scenarios.map(sc => <option key={sc.scenario_id} value={sc.scenario_id}>{sc.scenario_id.split("_")[0]} · {sc.title_vi}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => openText("", false)} className="mt-4 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"><FilePlus2 className="h-4 w-4" /> Nhập câu mới</button>
+      </section>
+      {inputSourceMode === "PRESET_CURATED_IR" && activeScenarioId && <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span>Kịch bản mẫu sử dụng điều kiện được chuẩn bị sẵn.</span>
+        <button type="button" onClick={() => { void handleAnalyzeText(); scrollToText(); }} className="inline-flex items-center gap-1 font-bold text-emerald-800 underline">
+          <RefreshCw className="h-3.5 w-3.5" /> Đọc trực tiếp thể lệ này
+        </button>
+      </div>}
+      {errorMsg && <div role="alert" className="flex gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900"><AlertCircle className="h-4 w-4 shrink-0" />{errorMsg}</div>}
+      {measurement && <div id="doi-chieu-cach-doc" className="scroll-mt-4"><CompilerComparison measurement={measurement} /></div>}
       {/* Unsaved Edits Invalidation Banner (Prevents Stale Verdict / Stale CI Confusion!) */}
       {hasUnsavedEdits && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-950">
@@ -479,10 +407,13 @@ export default function OpsStudioPage() {
       )}
 
       {/* Primary Dual-Column Specification & Configuration Workspace */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div ref={liveEditor} className="grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-2">
         <PolicyEditor3Color
           promiseText={promiseText}
           onPromiseTextChange={(txt) => {
+            invalidate();
+            setMeasurement(null);
+            setCompilerEngine("");
             setPromiseText(txt);
             setInputSourceMode("LIVE_TEXT_COMPILER");
             setCompiledPromiseSpec(null);
@@ -497,7 +428,7 @@ export default function OpsStudioPage() {
           ambiguityQuestions={ambiguityQuestions}
           selectedResolutions={selectedResolutions}
           onSelectResolution={(id, ch) => void handleSelectResolution(id, ch)}
-          onAnalyzeText={() => void handleAnalyzeText(true)}
+          onAnalyzeText={() => void handleAnalyzeText()}
           isAnalyzing={isAnalyzing}
           compilerEngine={
             inputSourceMode === "PRESET_CURATED_IR"
@@ -509,6 +440,7 @@ export default function OpsStudioPage() {
         <SchemaDrivenRuleBuilder
           configSpec={configSpec}
           onConfigSpecChange={(nextCfg) => {
+            invalidate();
             setConfigSpec(nextCfg);
             setVerifyResult(null);
             setCiGateResult(null);
@@ -522,7 +454,7 @@ export default function OpsStudioPage() {
       {unresolvedCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-xs text-amber-950">
           <div className="font-bold">
-            ⚠ Phát hiện {unresolvedCount} câu hỏi mơ hồ ngữ nghĩa ở cột trái chưa được chốt (có bằng chứng lệch tiền từ Z3). Vui lòng chọn Phương án A hoặc B trước khi chạy phán quyết!
+            Còn {unresolvedCount} điều kiện có thể làm thay đổi số tiền. Chọn cách hiểu phù hợp trước khi đối chiếu.
           </div>
           <label className="flex items-center gap-1.5 font-semibold">
             <input
@@ -537,19 +469,11 @@ export default function OpsStudioPage() {
 
       {/* Primary Verification Trigger Bar with Explicit Horizon K Control */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-900 px-6 py-4 text-white shadow-md">
-        <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 text-emerald-400" />
-          <div className="text-xs">
-            <div className="text-sm font-bold">
-              Tìm Chuỗi Giao Dịch Gây Lệch Tiền (Z3 Bounded Equivalence Solver)
-            </div>
-            <div className="text-slate-300">
-              Kiểm tra trên 12 chiều PromoIR với độ dài lịch sử tối đa K giao dịch + đối chứng Python Oracle
-            </div>
-          </div>
-        </div>
-
+        <h2 className="text-sm font-bold">Đối chiếu số tiền khách sẽ nhận</h2>
         <div className="flex flex-wrap items-center gap-3">
+          <details className="min-w-0 rounded-lg bg-slate-800 px-3 py-2 text-xs">
+            <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
+            <p className="my-2">PromoIR · Z3 SMT · Python Oracle · Phạm vi lịch sử giao dịch</p>
           <div className="flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-xs">
             <span className="text-slate-300">Phạm vi K:</span>
             <select
@@ -569,6 +493,23 @@ export default function OpsStudioPage() {
             </select>
           </div>
 
+          <label
+            className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            title="Bật để Z3 mô phỏng cả trường hợp hoàn tiền xảy ra xen kẽ sau khi đơn tiếp theo đã thanh toán"
+          >
+            <input
+              type="checkbox"
+              checked={allowInterleavedRefunds}
+              onChange={(e) => {
+                setAllowInterleavedRefunds(e.target.checked);
+                setVerifyResult(null);
+                setCiGateResult(null);
+              }}
+            />
+            <span>Hoàn tiền xen kẽ</span>
+          </label>
+          </details>
+
           <button
             type="button"
             onClick={() => void handleRunVerification()}
@@ -581,15 +522,15 @@ export default function OpsStudioPage() {
           >
             <Zap className="h-4 w-4 fill-current" />
             {isVerifying
-              ? "Đang giải hệ ràng buộc Z3..."
-              : "Tìm Giao dịch Gây Lệch Tiền Ngay"}
+              ? "Đang kiểm tra…"
+              : "Tìm giao dịch lệch tiền"}
           </button>
         </div>
       </div>
 
       {/* Verification Output, Receipt Counterexample, Auto-Patch & Regression */}
       {verifyResult && (
-        <VerificationResultsPanel
+        <div id="hoa-don" className="scroll-mt-16"><VerificationResultsPanel
           result={verifyResult}
           onApplyConfigPatch={(patchedCfg) => {
             setConfigSpec(patchedCfg);
@@ -636,25 +577,31 @@ export default function OpsStudioPage() {
             await api.deleteRegressionCase(campaignId, testId);
             await loadRegression(campaignId);
           }}
-          onRunCiGate={async (ackUnmodeled: boolean) => {
+          onRunCiGate={async (ackUnmodeled: boolean, reviewerId?: string) => {
+            const seq = requestSeqRef.current;
             try {
+              const nfcText = promiseText.normalize("NFC");
+              const specMatchesLiveText =
+                compiledPromiseSpec?.source_text?.normalize("NFC") === nfcText;
               // ALWAYS bind CI Gate to LIVE current `promiseText` & `configSpec`!
               const gate = await api.runCiGate(campaignId, {
                 promise_spec:
                   inputSourceMode === "PRESET_CURATED_IR"
                     ? (compiledPromiseSpec ?? undefined)
-                    : (compiledPromiseSpec?.source_text === promiseText
-                        ? compiledPromiseSpec
-                        : undefined),
+                    : specMatchesLiveText
+                      ? (compiledPromiseSpec ?? undefined)
+                      : undefined,
                 promise_text_vi:
                   inputSourceMode === "LIVE_TEXT_COMPILER"
-                    ? promiseText
+                    ? nfcText
                     : undefined,
                 candidate_config_spec: configSpec,
                 max_horizon: maxHorizon,
+                allow_interleaved_refunds: allowInterleavedRefunds,
                 acknowledged_unmodeled_clauses: ackUnmodeled,
+                reviewer_id: reviewerId?.trim() || undefined,
               });
-              setCiGateResult(gate);
+              if (seq === requestSeqRef.current) setCiGateResult(gate);
             } catch (err) {
               setErrorMsg(
                 err instanceof Error ? err.message : "Lỗi chạy Cổng CI/CD.",
@@ -662,7 +609,7 @@ export default function OpsStudioPage() {
             }
           }}
           ciGateResult={ciGateResult}
-        />
+        /></div>
       )}
 
       {/* Secondary Expandable Tools (Placed below primary workflow to keep Ops focus sharp) */}

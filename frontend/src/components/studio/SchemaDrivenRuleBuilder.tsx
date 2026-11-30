@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Code, RotateCcw, Sliders } from "lucide-react";
+import { AlertCircle, Code, Plus, RotateCcw, Sliders, Trash2 } from "lucide-react";
 import type {
   AmountBasis,
   CampaignSpec,
@@ -9,16 +9,18 @@ import type {
   ComparisonOp,
   MonetaryCapBehavior,
   OrderSequenceMode,
-  PaymentSource,
   QuotaConsumptionMode,
   RewardType,
   RoundingMode,
+  TierBracket,
   TimeReferenceMode,
-  TxCategory,
 } from "@/generated/api-types";
 import {
+  ALL_BANK_STATUSES_LIST,
   ALL_CATEGORIES_LIST,
+  ALL_SEGMENTS_LIST,
   ALL_SOURCES_LIST,
+  BANK_STATUS_LABELS,
   BASIS_LABELS,
   CATEGORY_LABELS,
   CLAWBACK_LABELS,
@@ -28,9 +30,19 @@ import {
   QUOTA_MODE_LABELS,
   REWARD_TYPE_LABELS,
   ROUNDING_LABELS,
+  SEGMENT_LABELS,
   SOURCE_LABELS,
   TIME_REF_LABELS,
 } from "@/lib/api";
+
+function hhmmToMinute(hhmm: string, fallback: number): number {
+  const parts = hhmm.split(":");
+  if (parts.length !== 2) return fallback;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  return Math.max(0, Math.min(1439, h * 60 + m));
+}
 
 interface SchemaDrivenRuleBuilderProps {
   configSpec: CampaignSpec;
@@ -131,11 +143,11 @@ export function SchemaDrivenRuleBuilder({
               2
             </span>
             <h2 className="text-sm font-bold text-slate-900">
-              CẤU HÌNH HỆ THỐNG ĐANG KIỂM TRA (Rule Engine / PromoIR)
+              Cấu hình hệ thống trả thưởng
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Đồng bộ 2 chiều tức thời giữa Form trực quan và mã cấu hình JSON
+            Điều chỉnh điều kiện mà hệ thống đang áp dụng.
           </p>
         </div>
 
@@ -160,7 +172,7 @@ export function SchemaDrivenRuleBuilder({
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <Code className="h-3.5 w-3.5" /> Mã JSON / PromoIR
+            <Code className="h-3.5 w-3.5" /> Mã cấu hình
           </button>
         </div>
       </div>
@@ -325,19 +337,20 @@ export function SchemaDrivenRuleBuilder({
                 <>
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
-                      Tỷ lệ hoàn (% — ví dụ 10% = 1000 bps)
+                      Tỷ lệ hoàn (%)
                     </label>
                     <input
                       type="number"
-                      step={100}
+                      step={0.5}
                       min={0}
-                      max={10000}
-                      value={rw.rate_bps ?? 500}
-                      onChange={(e) =>
+                      max={100}
+                      value={(rw.rate_bps ?? 500) / 100}
+                      onChange={(e) => {
+                        const pctVal = Math.min(100, Math.max(0, Number(e.target.value) || 0));
                         updateReward({
-                          rate_bps: Math.min(10000, Math.max(0, Number(e.target.value) || 0)),
-                        })
-                      }
+                          rate_bps: Math.round(pctVal * 100),
+                        });
+                      }}
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
                     />
                   </div>
@@ -362,7 +375,25 @@ export function SchemaDrivenRuleBuilder({
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Cơ sở tiền để nhân %
+                    </label>
+                    <select
+                      value={rw.reward_basis ?? "NET_EXCL_SHIPPING"}
+                      onChange={(e) =>
+                        updateReward({ reward_basis: e.target.value as AmountBasis })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      {(Object.keys(BASIS_LABELS) as AmountBasis[]).map((b) => (
+                        <option key={b} value={b}>
+                          {BASIS_LABELS[b]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
                     <label className="mb-1 block font-semibold text-slate-700">
                       Quy tắc làm tròn VNĐ
                     </label>
@@ -381,6 +412,116 @@ export function SchemaDrivenRuleBuilder({
                     </select>
                   </div>
                 </>
+              )}
+
+              {rw.reward_type === "TIERED" && (
+                <div className="sm:col-span-2 space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700">
+                      Các bậc thưởng lũy tiến (tăng dần theo giá trị đơn):
+                    </span>
+                    {(rw.tiers ?? []).length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = rw.tiers ?? [];
+                          const lastMin = cur.length > 0 ? cur[cur.length - 1].min_amount : 100000;
+                          const nextTier: TierBracket = {
+                            min_amount: lastMin + 200000,
+                            tier_reward_type: "FIXED",
+                            fixed_amount: 30000,
+                          };
+                          updateReward({ tiers: [...cur, nextTier] });
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800 hover:bg-slate-200"
+                      >
+                        <Plus className="h-3 w-3" /> Thêm bậc
+                      </button>
+                    )}
+                  </div>
+                  {(rw.tiers ?? []).map((tier, tIdx) => (
+                    <div key={tIdx} className="grid grid-cols-12 items-center gap-2">
+                      <div className="col-span-5">
+                        <label className="block text-[10px] text-slate-500">Đơn từ (VNĐ)</label>
+                        <input
+                          type="number"
+                          step={50000}
+                          min={0}
+                          value={tier.min_amount}
+                          onChange={(e) => {
+                            const copy = [...(rw.tiers ?? [])];
+                            copy[tIdx] = {
+                              ...tier,
+                              min_amount: Math.max(0, Number(e.target.value) || 0),
+                            };
+                            copy.sort((a, b) => a.min_amount - b.min_amount);
+                            updateReward({ tiers: copy });
+                          }}
+                          className="w-full rounded border border-slate-300 px-2 py-1 font-mono"
+                        />
+                      </div>
+                      <div className="col-span-6">
+                        <label className="block text-[10px] text-slate-500">
+                          {tier.tier_reward_type === "PERCENTAGE"
+                            ? "Hoàn (%)"
+                            : "Hoàn cố định (VNĐ)"}
+                        </label>
+                        {tier.tier_reward_type === "PERCENTAGE" ? (
+                          <input
+                            type="number"
+                            step={0.5}
+                            min={0}
+                            max={100}
+                            value={(tier.rate_bps ?? 0) / 100}
+                            onChange={(e) => {
+                              const copy = [...(rw.tiers ?? [])];
+                              copy[tIdx] = {
+                                ...tier,
+                                rate_bps: Math.round(
+                                  Math.min(100, Math.max(0, Number(e.target.value) || 0)) * 100,
+                                ),
+                              };
+                              updateReward({ tiers: copy });
+                            }}
+                            className="w-full rounded border border-slate-300 px-2 py-1 font-mono"
+                          />
+                        ) : (
+                          <input
+                            type="number"
+                            step={5000}
+                            min={0}
+                            value={tier.fixed_amount ?? 0}
+                            onChange={(e) => {
+                              const copy = [...(rw.tiers ?? [])];
+                              copy[tIdx] = {
+                                ...tier,
+                                fixed_amount: Math.max(0, Number(e.target.value) || 0),
+                              };
+                              updateReward({ tiers: copy });
+                            }}
+                            className="w-full rounded border border-slate-300 px-2 py-1 font-mono"
+                          />
+                        )}
+                      </div>
+                      <div className="col-span-1 pt-3 text-center">
+                        {(rw.tiers ?? []).length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateReward({
+                                tiers: (rw.tiers ?? []).filter((_, idx) => idx !== tIdx),
+                              })
+                            }
+                            className="text-slate-400 hover:text-rose-600"
+                            title="Xóa bậc"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </section>
@@ -584,6 +725,74 @@ export function SchemaDrivenRuleBuilder({
               </div>
             </div>
 
+            <div>
+              <span className="mb-1.5 block font-semibold text-slate-700">
+                Phân khúc khách hàng hợp lệ:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_SEGMENTS_LIST.map((seg) => {
+                  const active = (el.allowed_segments ?? ALL_SEGMENTS_LIST).includes(seg);
+                  return (
+                    <button
+                      key={seg}
+                      type="button"
+                      onClick={() =>
+                        updateElig({
+                          allowed_segments: toggleItemInList(
+                            el.allowed_segments,
+                            ALL_SEGMENTS_LIST,
+                            seg,
+                          ),
+                        })
+                      }
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? "bg-indigo-700 text-white"
+                          : "bg-white text-slate-400 line-through ring-1 ring-slate-200"
+                      }`}
+                    >
+                      {SEGMENT_LABELS[seg]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="mb-1.5 block font-semibold text-slate-700">
+                Trạng thái liên kết Ngân hàng hợp lệ:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_BANK_STATUSES_LIST.map((bk) => {
+                  const active = (
+                    el.allowed_linked_bank_statuses ?? ALL_BANK_STATUSES_LIST
+                  ).includes(bk);
+                  return (
+                    <button
+                      key={bk}
+                      type="button"
+                      onClick={() =>
+                        updateElig({
+                          allowed_linked_bank_statuses: toggleItemInList(
+                            el.allowed_linked_bank_statuses,
+                            ALL_BANK_STATUSES_LIST,
+                            bk,
+                          ),
+                        })
+                      }
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? "bg-teal-700 text-white"
+                          : "bg-white text-slate-400 line-through ring-1 ring-slate-200"
+                      }`}
+                    >
+                      {BANK_STATUS_LABELS[bk]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
               <label className="flex items-center gap-2 font-medium text-slate-700">
                 <input
@@ -606,6 +815,15 @@ export function SchemaDrivenRuleBuilder({
               <label className="flex items-center gap-2 font-medium text-slate-700">
                 <input
                   type="checkbox"
+                  checked={Boolean(el.require_partner_whitelist)}
+                  onChange={(e) => updateElig({ require_partner_whitelist: e.target.checked })}
+                  className="rounded border-slate-300"
+                />
+                Chỉ cửa hàng / đối tác chỉ định
+              </label>
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
                   checked={el.allow_stacking_other_promos ?? true}
                   onChange={(e) =>
                     updateElig({ allow_stacking_other_promos: e.target.checked })
@@ -614,14 +832,14 @@ export function SchemaDrivenRuleBuilder({
                 />
                 Cho phép gộp cùng ưu đãi khác
               </label>
-              <label className="flex items-center gap-2 font-medium text-slate-700">
+              <label className="flex items-center gap-2 font-medium text-slate-700 sm:col-span-2">
                 <input
                   type="checkbox"
                   checked={el.end_day_inclusive ?? true}
                   onChange={(e) => updateElig({ end_day_inclusive: e.target.checked })}
                   className="rounded border-slate-300"
                 />
-                Tính trọn ngày kết thúc (đến 23:59)
+                Tính trọn ngày kết thúc (đến hết 23:59)
               </label>
             </div>
 
@@ -646,7 +864,46 @@ export function SchemaDrivenRuleBuilder({
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Khung giờ trong ngày:{" "}
+                  Khung ngày hiệu lực (Ngày thứ 0..30)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={el.start_day ?? 0}
+                    onChange={(e) => {
+                      const sd = Math.min(30, Math.max(0, Number(e.target.value) || 0));
+                      updateElig({
+                        start_day: sd,
+                        end_day: Math.max(sd, el.end_day ?? 30),
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                    aria-label="Ngày bắt đầu"
+                  />
+                  <span>→</span>
+                  <input
+                    type="number"
+                    min={el.start_day ?? 0}
+                    max={30}
+                    value={el.end_day ?? 30}
+                    onChange={(e) =>
+                      updateElig({
+                        end_day: Math.max(
+                          el.start_day ?? 0,
+                          Math.min(30, Number(e.target.value) || 0),
+                        ),
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                    aria-label="Ngày kết thúc"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Khung giờ trong ngày (HH:MM):{" "}
                   <span className="font-mono text-emerald-700">
                     {formatMinuteOfDay(el.daily_window_start_minute ?? 0)} –{" "}
                     {formatMinuteOfDay(el.daily_window_end_minute ?? 1439)}
@@ -654,35 +911,41 @@ export function SchemaDrivenRuleBuilder({
                 </label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min={0}
-                    max={1439}
-                    value={el.daily_window_start_minute ?? 0}
-                    onChange={(e) =>
+                    type="time"
+                    value={formatMinuteOfDay(el.daily_window_start_minute ?? 0)}
+                    onChange={(e) => {
+                      const nextStart = hhmmToMinute(
+                        e.target.value,
+                        el.daily_window_start_minute ?? 0,
+                      );
                       updateElig({
                         daily_window_start_minute: Math.min(
                           el.daily_window_end_minute ?? 1439,
-                          Math.max(0, Number(e.target.value) || 0),
+                          nextStart,
                         ),
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                    aria-label="Giờ bắt đầu"
                   />
                   <span>→</span>
                   <input
-                    type="number"
-                    min={0}
-                    max={1439}
-                    value={el.daily_window_end_minute ?? 1439}
-                    onChange={(e) =>
+                    type="time"
+                    value={formatMinuteOfDay(el.daily_window_end_minute ?? 1439)}
+                    onChange={(e) => {
+                      const nextEnd = hhmmToMinute(
+                        e.target.value,
+                        el.daily_window_end_minute ?? 1439,
+                      );
                       updateElig({
                         daily_window_end_minute: Math.max(
                           el.daily_window_start_minute ?? 0,
-                          Math.min(1439, Number(e.target.value) || 0),
+                          nextEnd,
                         ),
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                    aria-label="Giờ kết thúc"
                   />
                 </div>
               </div>

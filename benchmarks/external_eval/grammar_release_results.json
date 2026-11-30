@@ -1,0 +1,819 @@
+{
+  "input_file": "blind_eval_25.jsonl",
+  "source_sha256": {
+    "app.engine/__init__.py": "b45f15c82cb7b708bee443371ca6da948ff42b72c748168f6d53b80fa43be417",
+    "app.engine/blast_radius.py": "e991a7511fc1a39bcb0de8b402ee685756cb44fdea003a9d3c27c682db9ceb6a",
+    "app.engine/cart_optimizer.py": "d4441d326e769fd4ed76ba2987b03bef36625184f827ea05388332918aad89ad",
+    "app.engine/interpreter.py": "c8d765590d9cc631af598c24c29d0a4c6ff438076ad827426fd95b76f1d3af07",
+    "app.engine/stacking_verifier.py": "0bb9d793846f91970fab7000097a87da7764d0b1e5b1b6c8d988f3c7ffad4b44",
+    "app.engine/synthesizer.py": "7d62a0e13603e8f44eab9e70a5d9137147c3b7fd44c46e466fcc37f9ea976518",
+    "app.engine/z3_compiler.py": "77739b7dbff99e8f3b062aab825524b91cca655959ccd0e1261c3c74ce676dc8",
+    "app.llm/__init__.py": "9df0dd2428f77b0bfab833bd9502203257c4183bb7e6c66f44722b04060ef53c",
+    "app.llm/ambiguity.py": "9556a6cebde2618b5f5a351f377a275ae6f9169f55f881ea160b9a0d9af33e3b",
+    "app.llm/backtranslator.py": "6c81a395f7e32d0de6ea6bbcb15b20b45d022c7b53b8fc5505800f5d8a5d2e95",
+    "app.llm/compiler.py": "3038b29fbd7c747d85d066cbb6e9ee107c89766840ac014e75d2731ea2a4bc40",
+    "app.llm/legacy_adapter.py": "1695b9050a358f4128d6ee930c1ae0c2be04de373e272eb26cc3383321ef4d37",
+    "app.llm/orphan_checker.py": "466a7a268e54f0e4fec7c705b7d7b6b1c238e156abaf4f542b3b426402ff3adb",
+    "app.llm/patcher.py": "91d654305e986a399e763a348c499b1f5224ed833e403f5dee551e4e70fa1c38",
+    "app.llm/persistent_compiler.py": "09199afa5385949e72da0cb21df4409750fec6ad512da65a4fa6e6c378c6aa44",
+    "app.llm/providers.py": "ae45d33940b8127eab29adb87a8eab89b6bb05d4bd6feaa47e4e9b3687faa72f",
+    "app.llm/segmenter.py": "d8fa736826c8fb88dda3891ad111746bc2dcbc3dd30570c334b9f6570b367797",
+    "app.llm/vision_banner.py": "396ccd3d2f2665db3639e289a45d73df60dfd7b96232df3781b52c9952112574",
+    "app.schema/__init__.py": "6e1bb78fb21d6f528f59a0718e5c607d088f132e6bc3ea9c544d3d4b916baf52",
+    "app.schema/promo_ir.py": "605ecbab238abe7c6f788f7bb6f811eab201a33b64a35f2f851db3306db19ab7"
+  },
+  "input_sha256": "f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90",
+  "started_utc": "2026-11-30T09:33:57.346122+00:00",
+  "total_cases": 25,
+  "prefer_llm": false,
+  "requested_gemini_model": null,
+  "max_horizon": 4,
+  "unmodeled_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 6,
+    "tn": 4,
+    "fp": 1,
+    "fn": 14,
+    "precision_pct": 85.71,
+    "recall_pct": 30.0,
+    "f1_pct": 44.44,
+    "false_positive_rate_pct": 20.0
+  },
+  "ambiguity_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 18,
+    "tn": 2,
+    "fp": 0,
+    "fn": 5,
+    "precision_pct": 100.0,
+    "recall_pct": 78.26,
+    "f1_pct": 87.8,
+    "false_positive_rate_pct": 0.0
+  },
+  "z3_bug_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 25,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": null
+  },
+  "cases": [
+    {
+      "case_id": "VN01",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 5.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 57.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN02",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 80.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN03",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.6,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 71.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN04",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.9,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 80.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN05",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 82.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN06",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 113.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN07",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 78.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN08",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 85.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN09",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 69.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN10",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.6,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 141.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN11",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 85.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN12",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 134.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN13",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.5,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 42.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN14",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.5,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 30.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN15",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 92.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN16",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 57.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN17",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.2,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 80.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN18",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 68.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN19",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.5,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 35.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN20",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 32.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN21",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.3,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 43.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN22",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 36.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": false
+    },
+    {
+      "case_id": "VN23",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 67.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN24",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 45.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    },
+    {
+      "case_id": "VN25",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 0.4,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 31.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true
+    }
+  ]
+}

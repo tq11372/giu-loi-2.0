@@ -40,6 +40,11 @@ from app.schema.promo_ir import (
 )
 
 
+def _fmt_vnd(amount: int) -> str:
+    """Format integer VND with Vietnamese dot thousand separators (`200.000đ`)."""
+    return f"{amount:,}".replace(",", ".") + "đ"
+
+
 def check_comparison(value: int, threshold: int, op: ComparisonOp) -> bool:
     """Evaluate `value >= threshold` (`GTE`) or `value > threshold` (`GT`)."""
     if op == ComparisonOp.GTE:
@@ -133,39 +138,41 @@ def evaluate_campaign(
         customer_reasons.append(f"Phân khúc khách hàng ({customer.segment}) không thuộc đối tượng.")
     user_ok = len(customer_reasons) == 0
 
-    steps: list[TxPayoutStep] = []
-    # Track per-step quota accounting for subsequent transactions
-    quota_active_flags: list[bool] = []
+    steps_by_idx: dict[int, TxPayoutStep] = {}
+    # Track per-step settlement & refund timelines for true interleaved quota accounting
+    prior_initial_rewards: list[int] = []
+    prior_final_rewards: list[int] = []
+    prior_refund_abs_mins: list[int] = []
     event_days: list[int] = []
-    monetary_counted_amounts: list[int] = []
 
-    prior_paid_tx_count = 0
-
+    # First handle CANCELLED orders (no payment settlement)
+    paid_indices: list[int] = []
     for idx, tx in enumerate(transactions):
+        if tx.status == TxStatus.CANCELLED:
+            steps_by_idx[idx] = TxPayoutStep(
+                tx_index=tx.tx_index,
+                status=tx.status,
+                eligible_at_checkout=False,
+                initial_granted_reward=0,
+                clawed_back_amount=0,
+                final_net_reward=0,
+                rejection_or_adjustment_reasons=["Đơn hàng đã hủy trước thanh toán (CANCELLED)."],
+            )
+        else:
+            paid_indices.append(idx)
+
+    # Evaluate paid transactions in true payment settlement order `(paid_abs_minute, idx)`
+    # so ordinals (`FIRST_SUCCESSFUL_TX`) and quotas (`FIRST_QUALIFYING`, daily/campaign caps)
+    # stay 100% consistent even when an earlier-created order settles after a later instant order!
+    paid_indices.sort(key=lambda i: (transactions[i].paid_abs_minute, i))
+
+    for paid_pos, idx in enumerate(paid_indices):
+        tx = transactions[idx]
         ev_day, ev_minute = _event_day_and_minute(tx, elig.time_reference_mode)
         event_days.append(ev_day)
         reasons: list[str] = []
 
-        if tx.status == TxStatus.CANCELLED:
-            reasons.append("Đơn hàng đã hủy trước thanh toán (CANCELLED).")
-            steps.append(
-                TxPayoutStep(
-                    tx_index=tx.tx_index,
-                    status=tx.status,
-                    eligible_at_checkout=False,
-                    initial_granted_reward=0,
-                    clawed_back_amount=0,
-                    final_net_reward=0,
-                    rejection_or_adjustment_reasons=reasons,
-                )
-            )
-            quota_active_flags.append(False)
-            monetary_counted_amounts.append(0)
-            continue
-
-        # Order is paid at checkout (`SUCCESS`, `REFUNDED_FULL`, or `REFUNDED_PARTIAL`)
-        current_paid_ordinal = prior_paid_tx_count + 1
-        prior_paid_tx_count += 1
+        current_paid_ordinal = paid_pos + 1
 
         if not user_ok:
             reasons.extend(customer_reasons)
@@ -192,8 +199,8 @@ def evaluate_campaign(
         if not check_comparison(thresh_val, elig.min_amount, elig.threshold_op):
             op_symbol = ">=" if elig.threshold_op == ComparisonOp.GTE else ">"
             reasons.append(
-                f"Giá trị xét ngưỡng ({thresh_val:,}đ theo {elig.threshold_basis}) "
-                f"không đạt điều kiện {op_symbol} {elig.min_amount:,}đ."
+                f"Giá trị xét ngưỡng ({_fmt_vnd(thresh_val)} theo {elig.threshold_basis}) "
+                f"không đạt điều kiện {op_symbol} {_fmt_vnd(elig.min_amount)}."
             )
 
         if tx.category not in elig.allowed_categories:
@@ -222,10 +229,27 @@ def evaluate_campaign(
         if not (elig.daily_window_start_minute <= ev_minute and min_end_ok):
             reasons.append(f"Thời điểm ghi nhận (phút {ev_minute}) nằm ngoài khung giờ ưu đãi.")
 
-        # Quota gates over prior transactions
-        prior_campaign_uses = sum(1 for active in quota_active_flags if active)
+        # Quota gates over prior settled transactions (aware of interleaved `refund_abs_minute`)
+        cur_paid_abs = tx.paid_abs_minute
+        active_flags_now: list[bool] = []
+        monetary_now: list[int] = []
+        for j in range(len(prior_initial_rewards)):
+            if caps.quota_consumption_mode == QuotaConsumptionMode.CONSUME_ON_PAID_NO_RESTORE:
+                active_flags_now.append(prior_initial_rewards[j] > 0)
+                monetary_now.append(prior_initial_rewards[j])
+            else:
+                refunded_by_now = prior_refund_abs_mins[j] <= cur_paid_abs
+                if refunded_by_now:
+                    active_flags_now.append(prior_final_rewards[j] > 0)
+                    monetary_now.append(prior_final_rewards[j])
+                else:
+                    # Refund has NOT settled yet at `cur_paid_abs`, so quota/cap is still held!
+                    active_flags_now.append(prior_initial_rewards[j] > 0)
+                    monetary_now.append(prior_initial_rewards[j])
+
+        prior_campaign_uses = sum(1 for active in active_flags_now if active)
         prior_same_day_uses = sum(
-            1 for j, active in enumerate(quota_active_flags) if active and event_days[j] == ev_day
+            1 for j, active in enumerate(active_flags_now) if active and event_days[j] == ev_day
         )
 
         if (
@@ -252,20 +276,20 @@ def evaluate_campaign(
                 net_paid_excl_shipping=tx.net_excl_shipping,
             )
             if caps.max_total_reward_per_user is not None:
-                prior_monetary = sum(monetary_counted_amounts)
+                prior_monetary = sum(monetary_now)
                 rem_budget = max(0, caps.max_total_reward_per_user - prior_monetary)
                 if caps.monetary_cap_behavior == MonetaryCapBehavior.CLIP:
                     if candidate > rem_budget:
                         reasons.append(
-                            f"Cắt phần thưởng từ {candidate:,}đ xuống hạn mức còn lại "
-                            f"{rem_budget:,}đ."
+                            f"Cắt phần thưởng từ {_fmt_vnd(candidate)} xuống hạn mức còn lại "
+                            f"{_fmt_vnd(rem_budget)}."
                         )
                     initial_granted = min(candidate, rem_budget)
                 else:
                     if candidate > rem_budget:
                         reasons.append(
-                            f"Từ chối thưởng ({candidate:,}đ) do vượt hạn mức tổng còn lại "
-                            f"({rem_budget:,}đ)."
+                            f"Từ chối thưởng ({_fmt_vnd(candidate)}) do vượt hạn mức tổng còn lại "
+                            f"({_fmt_vnd(rem_budget)})."
                         )
                         initial_granted = 0
                     else:
@@ -307,8 +331,8 @@ def evaluate_campaign(
                     if not check_comparison(rem_thresh, elig.min_amount, elig.threshold_op):
                         final_net = 0
                         reasons.append(
-                            f"Sau hoàn một phần, giá trị còn lại ({rem_thresh:,}đ) tụt dưới "
-                            f"ngưỡng {elig.min_amount:,}đ -> thu hồi toàn bộ thưởng."
+                            f"Sau hoàn một phần, giá trị còn lại ({_fmt_vnd(rem_thresh)}) tụt dưới "
+                            f"ngưỡng {_fmt_vnd(elig.min_amount)} -> thu hồi toàn bộ thưởng."
                         )
                     else:
                         rem_reward_basis = tx.remaining_amount_for_basis(reward.reward_basis)
@@ -321,31 +345,28 @@ def evaluate_campaign(
                         final_net = min(initial_granted, recomputed)
                         if final_net < initial_granted:
                             reasons.append(
-                                f"Tính lại thưởng trên phần đơn còn lại: giữ {final_net:,}đ, "
-                                f"thu hồi {initial_granted - final_net:,}đ."
+                                f"Tính lại thưởng trên phần còn lại: giữ {_fmt_vnd(final_net)}, "
+                                f"thu hồi {_fmt_vnd(initial_granted - final_net)}."
                             )
 
         clawed_back = initial_granted - final_net
 
-        # Stage 6: Quota accounting for subsequent orders
-        if caps.quota_consumption_mode == QuotaConsumptionMode.CONSUME_ON_PAID_NO_RESTORE:
-            quota_active_flags.append(initial_granted > 0)
-            monetary_counted_amounts.append(initial_granted)
-        else:
-            quota_active_flags.append(final_net > 0)
-            monetary_counted_amounts.append(final_net)
+        # Stage 6: Record initial, final, and refund settlement time for subsequent orders
+        prior_initial_rewards.append(initial_granted)
+        prior_final_rewards.append(final_net)
+        prior_refund_abs_mins.append(tx.refund_abs_minute)
 
-        steps.append(
-            TxPayoutStep(
-                tx_index=tx.tx_index,
-                status=tx.status,
-                eligible_at_checkout=eligible_at_checkout,
-                initial_granted_reward=initial_granted,
-                clawed_back_amount=clawed_back,
-                final_net_reward=final_net,
-                rejection_or_adjustment_reasons=reasons,
-            )
+        steps_by_idx[idx] = TxPayoutStep(
+            tx_index=tx.tx_index,
+            status=tx.status,
+            eligible_at_checkout=eligible_at_checkout,
+            initial_granted_reward=initial_granted,
+            clawed_back_amount=clawed_back,
+            final_net_reward=final_net,
+            rejection_or_adjustment_reasons=reasons,
         )
+
+    steps = [steps_by_idx[i] for i in range(len(transactions))]
 
     return PayoutTrace(
         total_initial_granted=sum(s.initial_granted_reward for s in steps),

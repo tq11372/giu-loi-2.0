@@ -55,6 +55,25 @@ _SRC_CANONICAL_VI: dict[PaymentSource, str] = {
     PaymentSource.CREDIT_CARD: "bằng thẻ tín dụng",
 }
 
+_SEG_CANONICAL_VI: dict[UserSegment, str] = {
+    UserSegment.STANDARD: "khách tiêu chuẩn",
+    UserSegment.VIP: "khách VIP",
+    UserSegment.STUDENT: "sinh viên",
+    UserSegment.MERCHANT_PARTNER: "đối tác bán hàng",
+}
+
+_BANK_CANONICAL_VI: dict[LinkedBankStatus, str] = {
+    LinkedBankStatus.NONE: "chưa liên kết ngân hàng",
+    LinkedBankStatus.LINKED_EXISTING: "đã liên kết ngân hàng sẵn",
+    LinkedBankStatus.LINKED_FIRST_TIME: "lần đầu liên kết ngân hàng",
+}
+
+_REWARD_BASIS_CANONICAL_VI: dict[AmountBasis, str] = {
+    AmountBasis.GROSS: "nhân trên tổng giá gốc trước giảm giá",
+    AmountBasis.NET_EXCL_SHIPPING: "nhân trên tiền thực trả sau giảm giá (chưa gồm phí ship)",
+    AmountBasis.NET_INCL_SHIPPING: "nhân trên tổng thanh toán bao gồm cả phí giao hàng",
+}
+
 
 def _vnd_dot(amount: int) -> str:
     """Format integer VND using Vietnamese dot thousand separators (`15.000đ`)."""
@@ -131,11 +150,17 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
     }[rw.rounding_mode]
 
     if rw.reward_type == RewardType.FIXED:
-        rew_str = f"Hoàn {_vnd_dot(rw.fixed_amount)}"
+        cap_part = f" (tối đa {_vnd_dot(rw.per_tx_cap)}/đơn)" if rw.per_tx_cap is not None else ""
+        rew_str = f"Hoàn {_vnd_dot(rw.fixed_amount)}{cap_part}"
     elif rw.reward_type == RewardType.PERCENTAGE:
         pct = rw.rate_bps / 100
         cap_part = f" tối đa {_vnd_dot(rw.per_tx_cap)}" if rw.per_tx_cap is not None else ""
-        rew_str = f"Hoàn {pct:g}%{cap_part} ({round_phrase})"
+        r_basis_part = (
+            f", {_REWARD_BASIS_CANONICAL_VI[rw.reward_basis]}"
+            if rw.reward_basis != el.threshold_basis or rw.reward_basis != AmountBasis.NET_EXCL_SHIPPING
+            else ""
+        )
+        rew_str = f"Hoàn {pct:g}%{cap_part} ({round_phrase}{r_basis_part})"
     else:
         tier_parts = []
         for t in rw.tiers:
@@ -143,8 +168,14 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
             if t.tier_reward_type == "FIXED":
                 tier_parts.append(f"đơn {op_w} {_vnd_dot(t.min_amount)} hoàn {_vnd_dot(t.fixed_amount)}")
             else:
-                tier_parts.append(f"đơn {op_w} {_vnd_dot(t.min_amount)} hoàn {t.rate_bps / 100:g}%")
+                t_cap_s = f" tối đa {_vnd_dot(t.tier_cap)}" if t.tier_cap is not None else ""
+                tier_parts.append(
+                    f"đơn {op_w} {_vnd_dot(t.min_amount)} hoàn {t.rate_bps / 100:g}%{t_cap_s}"
+                )
         rew_str = "Ưu đãi theo bậc: " + ", ".join(tier_parts)
+
+    if rw.cap_at_net_paid:
+        rew_str += " (không vượt quá tiền hàng thực trả)"
 
     # 2. Sequence & Threshold (canonical keywords recognized by `compile_deterministic_vi`)
     basis_phrase = {
@@ -186,17 +217,20 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
         scope_notes.append("chỉ dành cho khách hàng mới")
     if el.require_kyc:
         scope_notes.append("đã xác thực eKYC")
-    if el.allowed_linked_bank_statuses == [LinkedBankStatus.LINKED_FIRST_TIME]:
-        scope_notes.append("lần đầu liên kết ngân hàng")
-    elif set(el.allowed_linked_bank_statuses) == {
-        LinkedBankStatus.LINKED_EXISTING,
-        LinkedBankStatus.LINKED_FIRST_TIME,
-    }:
-        scope_notes.append("đã liên kết ngân hàng")
-    if el.allowed_segments == [UserSegment.STUDENT]:
-        scope_notes.append("dành cho sinh viên")
-    elif el.allowed_segments == [UserSegment.VIP]:
-        scope_notes.append("dành cho khách VIP")
+    if set(el.allowed_linked_bank_statuses) != set(LinkedBankStatus):
+        if el.allowed_linked_bank_statuses == [LinkedBankStatus.LINKED_FIRST_TIME]:
+            scope_notes.append("lần đầu liên kết ngân hàng")
+        elif set(el.allowed_linked_bank_statuses) == {
+            LinkedBankStatus.LINKED_EXISTING,
+            LinkedBankStatus.LINKED_FIRST_TIME,
+        }:
+            scope_notes.append("đã liên kết ngân hàng")
+        else:
+            b_list = ", ".join(_BANK_CANONICAL_VI[b] for b in el.allowed_linked_bank_statuses)
+            scope_notes.append(f"trạng thái ngân hàng: {b_list}")
+    if set(el.allowed_segments) != set(UserSegment):
+        segs = ", ".join(_SEG_CANONICAL_VI[s] for s in el.allowed_segments)
+        scope_notes.append(f"phân khúc {segs}")
 
     if set(el.allowed_categories) != set(ALL_CATEGORIES):
         cats = ", ".join(_CAT_CANONICAL_VI[c] for c in el.allowed_categories)
@@ -218,6 +252,7 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
         or el.daily_window_start_minute > 0
         or el.daily_window_end_minute < 1439
         or not el.end_day_inclusive
+        or not el.end_minute_inclusive
         or el.time_reference_mode == TimeReferenceMode.CREATED_TIME
     ):
         t_ref = (
@@ -232,9 +267,10 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
         )
         h1, m1 = divmod(el.daily_window_start_minute, 60)
         h2, m2 = divmod(el.daily_window_end_minute, 60)
+        min_incl_note = "" if el.end_minute_inclusive else " (không tính phút cuối)"
         sentences.append(
             f"Thời gian ghi nhận theo {t_ref}: từ ngày {el.start_day} {end_desc}, "
-            f"khung giờ {h1:02d}:{m1:02d} - {h2:02d}:{m2:02d}."
+            f"khung giờ {h1:02d}:{m1:02d} - {h2:02d}:{m2:02d}{min_incl_note}."
         )
 
     # 5. Caps & Refund Clawback
@@ -243,6 +279,8 @@ def render_unambiguous_vietnamese_tnc(spec: CampaignSpec) -> str:
         cap_parts.append(f"{cp.max_uses_per_day} lượt/ngày")
     if cp.max_uses_campaign is not None:
         cap_parts.append(f"tối đa {cp.max_uses_campaign} lượt/toàn chương trình")
+    else:
+        cap_parts.append("không giới hạn số lượt toàn chương trình")
     if cp.max_total_reward_per_user is not None:
         mode_str = (
             "chi phần hạn mức còn dư"

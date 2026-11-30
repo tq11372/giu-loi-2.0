@@ -32,6 +32,7 @@ from app.schema.promo_ir import (
     LinkedBankStatus,
     OrderSequenceMode,
     PaymentSource,
+    QuotaConsumptionMode,
     RewardType,
     TxCategory,
     TxStatus,
@@ -39,52 +40,94 @@ from app.schema.promo_ir import (
 )
 
 
-def compute_required_min_horizon(promise_spec: CampaignSpec, config_spec: CampaignSpec) -> int:
-    """Compute the minimum transaction horizon `K` required to expose cap/sequence divergences.
+def _positive_reward_floor(spec: CampaignSpec) -> int:
+    """Conservative lower bound for a positive payout before a cumulative cap is applied.
 
-    Example: If Promise allows `max_uses_campaign = 4` and Config allows `max_uses_campaign = 5`,
-    diverging histories require at least `min(4, 5) + 1 = 5` transactions. Checking only `K = 4`
-    cannot witness the 5th order, so any `K < 5` check WITHOUT counterexample MUST be marked
-    `INCONCLUSIVE_HORIZON_EXCEEDED` rather than falsely claiming full equivalence!
+    A variable percentage or net-paid cap can pay as little as one VND. Fixed
+    tiers can have different payouts in arbitrary order, so the smallest (also
+    after any tier/per-transaction ceiling) controls the safe bound.
     """
-    req_k = 1
+    reward = spec.reward
+    if reward.cap_at_net_paid:
+        return 1
+    if reward.reward_type == RewardType.TIERED:
+        amounts = [
+            min(t.fixed_amount, t.tier_cap) if t.tier_cap is not None else t.fixed_amount
+            for t in reward.tiers
+            if t.tier_reward_type == "FIXED"
+        ]
+        if any(
+            t.tier_reward_type == "PERCENTAGE" and t.rate_bps > 0 and t.tier_cap != 0
+            for t in reward.tiers
+        ):
+            amounts.append(1)
+        floor = min((amount for amount in amounts if amount > 0), default=1)
+    elif reward.reward_type == RewardType.FIXED:
+        floor = reward.fixed_amount
+    else:
+        floor = 1
+    if reward.per_tx_cap is not None:
+        floor = min(floor, reward.per_tx_cap)
+    return max(1, floor)
+
+
+def compute_required_min_horizon(promise_spec: CampaignSpec, config_spec: CampaignSpec) -> int:
+    """Bound the history needed to check differences in sequence, usage and monetary caps."""
     p_el, c_el = promise_spec.eligibility, config_spec.eligibility
     p_cp, c_cp = promise_spec.caps_and_lifecycle, config_spec.caps_and_lifecycle
+    req_k = max(
+        (
+            el.exact_nth_order
+            for el in (p_el, c_el)
+            if el.order_sequence_mode == OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX
+        ),
+        default=1,
+    )
+    for p_limit, c_limit in (
+        (p_cp.max_uses_campaign, c_cp.max_uses_campaign),
+        (p_cp.max_uses_per_day, c_cp.max_uses_per_day),
+    ):
+        if p_limit != c_limit:
+            req_k = max(req_k, min(n for n in (p_limit, c_limit) if n is not None) + 1)
 
-    if p_el.order_sequence_mode == OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX:
-        req_k = max(req_k, p_el.exact_nth_order)
-    if c_el.order_sequence_mode == OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX:
-        req_k = max(req_k, c_el.exact_nth_order)
+    different_restore = p_cp.quota_consumption_mode != c_cp.quota_consumption_mode
+    if different_restore:
+        use_limits = [
+            v
+            for v in (
+                p_cp.max_uses_campaign,
+                c_cp.max_uses_campaign,
+                p_cp.max_uses_per_day,
+                c_cp.max_uses_per_day,
+            )
+            if v is not None
+        ]
+        req_k = max(req_k, min(use_limits, default=1) + 1)
 
-    if p_cp.max_uses_campaign != c_cp.max_uses_campaign:
-        low_camp = min(
-            p_cp.max_uses_campaign if p_cp.max_uses_campaign is not None else 999,
-            c_cp.max_uses_campaign if c_cp.max_uses_campaign is not None else 999,
-        )
-        req_k = max(req_k, low_camp + 1)
-
-    if p_cp.max_uses_per_day != c_cp.max_uses_per_day:
-        low_day = min(
-            p_cp.max_uses_per_day if p_cp.max_uses_per_day is not None else 999,
-            c_cp.max_uses_per_day if c_cp.max_uses_per_day is not None else 999,
-        )
-        req_k = max(req_k, low_day + 1)
-
-    if p_cp.max_total_reward_per_user != c_cp.max_total_reward_per_user:
-        low_tot = min(
-            p_cp.max_total_reward_per_user if p_cp.max_total_reward_per_user is not None else 10**9,
-            c_cp.max_total_reward_per_user if c_cp.max_total_reward_per_user is not None else 10**9,
-        )
-        # Estimate single-tx max payout to bound minimum orders needed to hit cumulative cap
-        single_cap = 0
-        for rw in (promise_spec.reward, config_spec.reward):
-            if rw.reward_type == RewardType.FIXED and rw.fixed_amount > 0:
-                single_cap = max(single_cap, rw.fixed_amount)
-            elif rw.per_tx_cap is not None and rw.per_tx_cap > 0:
-                single_cap = max(single_cap, rw.per_tx_cap)
-        if single_cap > 0 and low_tot < 10**9:
-            req_k = max(req_k, (low_tot // single_cap) + 1)
-
+    money_limits = [
+        v for v in (p_cp.max_total_reward_per_user, c_cp.max_total_reward_per_user) if v is not None
+    ]
+    different_budget = p_cp.max_total_reward_per_user != c_cp.max_total_reward_per_user
+    if money_limits and (
+        different_budget
+        or different_restore
+        or p_cp.monetary_cap_behavior != c_cp.monetary_cap_behavior
+    ):
+        floor = min(_positive_reward_floor(promise_spec), _positive_reward_floor(config_spec))
+        # A large (even unreachable) tier cannot shorten histories of smaller grants.
+        # Integer ceiling, plus one more grant to exercise a crossed boundary.
+        money_k = (min(money_limits) + floor - 1) // floor + 1 + int(different_restore)
+        # A finite campaign usage bound is an alternative proof when no previous
+        # use can be returned. Restoring prior usage may permit additional grants.
+        if (
+            p_cp.max_uses_campaign is not None
+            and c_cp.max_uses_campaign is not None
+            and p_cp.quota_consumption_mode
+            == c_cp.quota_consumption_mode
+            == QuotaConsumptionMode.CONSUME_ON_PAID_NO_RESTORE
+        ):
+            money_k = min(money_k, max(p_cp.max_uses_campaign, c_cp.max_uses_campaign))
+        req_k = max(req_k, money_k)
     return req_k
 
 
@@ -112,6 +155,7 @@ def _add_human_readability_soft_constraints(opt: z3.Optimize, world: SymbolicWor
         opt.add_soft(tx.other_discount == zero, weight=22)
         opt.add_soft(tx.shipping_fee == zero, weight=22)
         opt.add_soft(tx.payment_lag_minutes == zero, weight=20)
+        opt.add_soft(tx.refund_lag_minutes == zero, weight=20)
         opt.add_soft(tx.has_other_promo == world.bval(False), weight=18)
         opt.add_soft(tx.merchant_whitelisted == world.bval(True), weight=18)
 
@@ -138,6 +182,10 @@ def _add_human_readability_soft_constraints(opt: z3.Optimize, world: SymbolicWor
 
         opt.add_soft(tx.disc_rem_1k == zero, weight=10)
         opt.add_soft(tx.refund_rem_1k == zero, weight=10)
+
+    # Prefer realistic chronological payment completion order when generating human witnesses
+    for i in range(len(world.txs) - 1):
+        opt.add_soft(world.txs[i].paid_abs_minute <= world.txs[i + 1].paid_abs_minute, weight=25)
 
 
 def _solve_witness_for_direction(
@@ -208,6 +256,7 @@ def verify_equivalence(
     max_horizon: int = 4,
     optimize_timeout_ms: int = 250,
     solver_timeout_ms: int = 2_000,
+    allow_interleaved_refunds: bool = False,
 ) -> EquivalenceVerificationResult:
     """Verify formal equivalence between `promise_spec` and `config_spec` up to `max_horizon`."""
     if not (1 <= max_horizon <= 6):
@@ -220,7 +269,11 @@ def verify_equivalence(
     required_k = compute_required_min_horizon(promise_spec, config_spec)
 
     for k in range(1, max_horizon + 1):
-        world = SymbolicWorld(horizon=k, prefix=f"eq_k{k}")
+        world = SymbolicWorld(
+            horizon=k,
+            prefix=f"eq_k{k}",
+            allow_interleaved_refunds=allow_interleaved_refunds,
+        )
         promise_out = compile_campaign_spec(world, promise_spec)
         config_out = compile_campaign_spec(world, config_spec)
 
@@ -276,6 +329,11 @@ def verify_equivalence(
             f"Đã tìm thấy phản ví dụ ngắn nhất trong phạm vi K ≤ {max_horizon} "
             "và đối chứng khớp 100% trên Python Oracle."
         )
+        if saw_solver_unknown:
+            notice += (
+                " (Lưu ý: chiều đối chiếu ngược lại chạm ngưỡng thời gian chờ Z3 — "
+                "cần kiểm tra thêm nếu muốn khẳng định chỉ lệch 1 chiều)."
+            )
     elif saw_solver_unknown:
         risk = DiscrepancyRiskType.EQUIVALENT
         verdict = "SOLVER_TIMEOUT_UNKNOWN"
@@ -297,9 +355,14 @@ def verify_equivalence(
         risk = DiscrepancyRiskType.EQUIVALENT
         verdict = "EQUIVALENT_WITHIN_K"
         is_eq = True
+        refund_mode_vi = (
+            "bao gồm hoàn tiền xen kẽ theo dòng thời gian thực"
+            if allow_interleaved_refunds
+            else "chế độ hoàn đơn tuần tự; bật tùy chọn Hoàn tiền xen kẽ để quét tương tranh hoàn–mua"
+        )
         notice = (
             f"Tương đương toán học trong phạm vi K ≤ {max_horizon} giao dịch "
-            "trên 12 chiều dữ liệu PromoIR đã mô hình hóa."
+            f"trên 12 chiều PromoIR đã mô hình hóa ({refund_mode_vi})."
         )
 
     return EquivalenceVerificationResult(

@@ -3,9 +3,9 @@
 100% original, synthetic Vietnamese promotion campaigns crafted from first principles
 to cover:
 - S01..S03 (3 cases): Mathematically Equivalent pairs (`EQUIVALENT`, 0 counterexamples)
-- S04..S08 (5 cases): Subtle Broken Promises (`BROKEN_PROMISE`: Customer cheated)
+- S05..S08 (4 cases): Subtle Broken Promises (`BROKEN_PROMISE`: Customer cheated)
 - S09..S13 (5 cases): Severe Promo Exploits (`PROMO_EXPLOIT`: Budget drain loopholes)
-- S14..S15 (2 cases): Bidirectional Mismatches / Ambiguity Splits (`BIDIRECTIONAL_MISMATCH`)
+- S04, S14..S15 (3 cases): Bidirectional Mismatches (`BIDIRECTIONAL_MISMATCH`)
 """
 
 from __future__ import annotations
@@ -198,19 +198,20 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
             expected_risk_type=DiscrepancyRiskType.EQUIVALENT,
         ),
         # =====================================================================
-        # GROUP B: 5 BROKEN PROMISES (CUSTOMER CHEATED -> CSKH CRISIS)
+        # Order sequencing and broken customer promises
         # =====================================================================
         GoldenSeedScenario(
             scenario_id="S04_BP_CANCELLED_BURNS_NEWBIE",
-            title_vi="[Thất hứa] Khách hủy đơn đầu sửa địa chỉ bị mất luôn quà Bạn Mới 50k",
-            category_tag="BROKEN_PROMISE",
+            title_vi="[Lệch hai chiều] Quà bạn mới 50k phụ thuộc thứ tự tạo và thanh toán",
+            category_tag="BIDIRECTIONAL_MISMATCH",
             promise_text_vi=(
                 "Tặng 50.000đ cho khách hàng mới ở giao dịch thanh toán thành công đầu tiên từ "
                 "200.000đ."
             ),
             config_summary_vi=(
                 "Cấu hình gán nhầm FIRST_ATTEMPTED_TX thay vì FIRST_SUCCESSFUL_TX -> khách tạo "
-                "đơn #1 bị hủy (CANCELLED) rồi đặt lại đơn #2 thành công bị trả 0đ!"
+                "đơn đầu bị hủy rồi đặt lại bị hụt thưởng; đơn đầu tạo trước nhưng trả sau "
+                "có thể nhận thưởng sai khi đơn thanh toán sớm hơn dưới ngưỡng."
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S04_promise",
@@ -230,7 +231,7 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 ),
                 reward=RewardFormula(fixed_amount=50_000),
             ),
-            expected_risk_type=DiscrepancyRiskType.BROKEN_PROMISE,
+            expected_risk_type=DiscrepancyRiskType.BIDIRECTIONAL_MISMATCH,
             expected_min_tx_count=2,
         ),
         GoldenSeedScenario(

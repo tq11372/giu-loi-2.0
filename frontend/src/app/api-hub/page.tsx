@@ -6,7 +6,9 @@ import { CheckCircle2, ExternalLink, GitPullRequest, Shield, Terminal } from "lu
 export default function ApiHubPage() {
   const curlSnippet = `curl -X POST http://localhost:8000/api/v1/campaigns/momo-tet-2027/ci-gate \\
   -H "Content-Type: application/json" \\
+  -H "X-API-Key: \${GIU_LOI_API_KEY:-}" \\
   -d '{
+    "reviewer_id": "ops.reviewer@momo.vn",
     "promise_spec": { "eligibility": { "order_sequence_mode": "FIRST_SUCCESSFUL_TX", "min_amount": 200000 }, "reward": { "fixed_amount": 20000 } },
     "candidate_config_spec": { "eligibility": { "order_sequence_mode": "FIRST_QUALIFYING", "min_amount": 200000 }, "reward": { "fixed_amount": 20000 } }
   }'`;
@@ -65,12 +67,13 @@ export default function ApiHubPage() {
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <CheckCircle2 className="h-5 w-5 text-emerald-600" />
             <h3 className="mt-2 font-bold text-sm text-slate-900">
-              3. Kinh tế Đơn vị Siêu Rẻ
+              3. Truy vết Kiểm toán &amp; Kiểm soát Chi phí
             </h3>
             <p className="mt-1 text-slate-600 leading-relaxed">
-              Chi phí biên dịch LLM + giải Z3 chưa tới <strong>50 VNĐ / lần xuất bản chiến dịch</strong>,
-              ngăn chặn ngay các sự cố lỗi cấu hình voucher gây thiệt hại hàng trăm triệu đến hàng tỷ
-              đồng mỗi đêm.
+              Bộ đệm SHA-256 cho LLM &amp; Vision hạn chế gọi lại trùng lặp; phần giải Z3 chạy cục
+              bộ (trung bình ~57 ms trên bộ 200 ca). Mỗi lượt chấm <code>/ci-gate</code> đều lưu
+              nhật ký kiểm toán (<code>audit_id</code>, <code>reviewer_id</code>, mã băm phiên bản)
+              và hỗ trợ xác thực <code>X-API-Key</code>.
             </p>
           </div>
         </div>

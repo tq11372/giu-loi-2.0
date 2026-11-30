@@ -92,10 +92,21 @@ class SymbolicTxVars:
     status_code: z3.ArithRef
     refund_amount: z3.ArithRef
     refund_rem_1k: z3.ArithRef
+    refund_lag_minutes: z3.ArithRef
 
     @property
     def created_abs_minute(self) -> z3.ArithRef:
         res: z3.ArithRef = self.created_day * 1440 + self.created_minute
+        return res
+
+    @property
+    def paid_abs_minute(self) -> z3.ArithRef:
+        res: z3.ArithRef = self.created_day * 1440 + self.created_minute + self.payment_lag_minutes
+        return res
+
+    @property
+    def refund_abs_minute(self) -> z3.ArithRef:
+        res: z3.ArithRef = self.paid_abs_minute + self.refund_lag_minutes
         return res
 
     @property
@@ -140,14 +151,22 @@ class CompiledCampaignOutputs:
 class SymbolicWorld:
     """Thread-isolated symbolic universe of `CustomerProfile` and `horizon` transactions."""
 
-    def __init__(self, horizon: int, prefix: str = "w", ctx: z3.Context | None = None) -> None:
+    def __init__(
+        self,
+        horizon: int,
+        prefix: str = "w",
+        ctx: z3.Context | None = None,
+        allow_interleaved_refunds: bool = True,
+    ) -> None:
         if not (1 <= horizon <= 10):
             raise ValueError("horizon must be between 1 and 10.")
         self.ctx: z3.Context = ctx if ctx is not None else z3.Context()
         self.horizon = horizon
         self.prefix = prefix
+        self.allow_interleaved_refunds = allow_interleaved_refunds
         self._aux_counter = 0
         self._div_cache: dict[tuple[int, int], z3.ArithRef] = {}
+        self.compiled_campaigns: dict[tuple[str, str, str], CompiledCampaignOutputs] = {}
         self.constraints: list[z3.BoolRef] = []
 
         self.is_new_user = z3.Bool(f"{prefix}_u_new", ctx=self.ctx)
@@ -198,6 +217,7 @@ class SymbolicWorld:
             refund = z3.Int(f"{p}_refund", ctx=self.ctx)
             ref_q1k = z3.Int(f"{p}_ref_q1k", ctx=self.ctx)
             ref_r1k = z3.Int(f"{p}_ref_r1k", ctx=self.ctx)
+            ref_lag = z3.Int(f"{p}_ref_lag", ctx=self.ctx)
 
             tx_var = SymbolicTxVars(
                 ctx=self.ctx,
@@ -222,6 +242,7 @@ class SymbolicWorld:
                 status_code=status,
                 refund_amount=refund,
                 refund_rem_1k=ref_r1k,
+                refund_lag_minutes=ref_lag,
             )
             self.txs.append(tx_var)
 
@@ -270,11 +291,16 @@ class SymbolicWorld:
                     ref_r1k >= 0,
                     ref_r1k < 1_000,
                     refund == 1_000 * ref_q1k + ref_r1k,
+                    ref_lag >= 0,
+                    ref_lag <= (43_200 if allow_interleaved_refunds else 0),
                     z3.Implies(
                         status == self.ival(cancelled_code),
-                        z3.And(lag == 0, refund == 0),
+                        z3.And(lag == 0, refund == 0, ref_lag == 0),
                     ),
-                    z3.Implies(status == self.ival(success_code), refund == 0),
+                    z3.Implies(
+                        status == self.ival(success_code),
+                        z3.And(refund == 0, ref_lag == 0),
+                    ),
                     z3.Implies(
                         status == self.ival(full_ref_code),
                         z3.And(net_merch >= 1, refund == net_merch),
@@ -290,6 +316,21 @@ class SymbolicWorld:
             self.constraints.append(
                 self.txs[i].created_abs_minute <= self.txs[i + 1].created_abs_minute
             )
+        # Rows keep their creation index. Settlement can occur in a different order.
+        # Earlier indices win payment-time ties, as in the Python interpreter.
+        self.settled_before: list[dict[int, z3.BoolRef]] = [
+            {
+                j: z3.And(
+                    other.status_code != self.ival(cancelled_code),
+                    other.paid_abs_minute <= tx.paid_abs_minute
+                    if j < i
+                    else other.paid_abs_minute < tx.paid_abs_minute,
+                )
+                for j, other in enumerate(self.txs)
+                if j != i
+            }
+            for i, tx in enumerate(self.txs)
+        ]
 
     def ival(self, v: int) -> z3.ArithRef:
         return z3.IntVal(v, ctx=self.ctx)
@@ -365,6 +406,7 @@ class SymbolicWorld:
                     sym_tx.has_other_promo == self.bval(conc_tx.has_other_promo),
                     sym_tx.status_code == self.ival(enum_to_code(conc_tx.status, STATUS_ORDER)),
                     sym_tx.refund_amount == self.ival(conc_tx.refund_amount),
+                    sym_tx.refund_lag_minutes == self.ival(conc_tx.refund_lag_minutes),
                 ]
             )
         return pins
@@ -403,6 +445,7 @@ class SymbolicWorld:
                     has_other_promo=_b(sym_tx.has_other_promo),
                     status=code_to_enum(_i(sym_tx.status_code), STATUS_ORDER),
                     refund_amount=_i(sym_tx.refund_amount),
+                    refund_lag_minutes=_i(sym_tx.refund_lag_minutes),
                 )
             )
         return customer, events
@@ -493,6 +536,9 @@ def compile_campaign_spec(world: SymbolicWorld, spec: CampaignSpec) -> CompiledC
     elig = spec.eligibility
     reward = spec.reward
     caps = spec.caps_and_lifecycle
+    key = (elig.model_dump_json(), reward.model_dump_json(), caps.model_dump_json())
+    if key in world.compiled_campaigns:
+        return world.compiled_campaigns[key]
     zero = world.ival(0)
 
     cancelled_code = enum_to_code(TxStatus.CANCELLED, STATUS_ORDER)
@@ -511,30 +557,38 @@ def compile_campaign_spec(world: SymbolicWorld, spec: CampaignSpec) -> CompiledC
         user_checks.append(world.kyc_verified)
     user_ok: z3.BoolRef = z3.And(*user_checks)
 
-    step_initial: list[z3.ArithRef] = []
-    step_final: list[z3.ArithRef] = []
-    quota_active_flags: list[z3.BoolRef] = []
-    event_days: list[z3.ArithRef] = []
-    monetary_counted: list[z3.ArithRef] = []
-    paid_tx_flags: list[z3.BoolRef] = []
+    # Define each payout by equations over *settled predecessors*. Once a history
+    # is fixed, the strict (payment time, creation index) order makes these
+    # equations acyclic, even when a predecessor has a larger creation index.
+    campaign_no = len(world.compiled_campaigns)
+    step_initial: list[z3.ArithRef] = [
+        z3.Int(f"{world.prefix}_c{campaign_no}_initial_{i}", ctx=world.ctx)
+        for i in range(world.horizon)
+    ]
+    step_final: list[z3.ArithRef] = [
+        z3.Int(f"{world.prefix}_c{campaign_no}_final_{i}", ctx=world.ctx)
+        for i in range(world.horizon)
+    ]
+    event_days = [
+        t.created_day if elig.time_reference_mode == TimeReferenceMode.CREATED_TIME else t.paid_day
+        for t in world.txs
+    ]
 
     for idx, tx in enumerate(world.txs):
-        ev_day = (
-            tx.created_day
-            if elig.time_reference_mode == TimeReferenceMode.CREATED_TIME
-            else tx.paid_day
-        )
+        ev_day = event_days[idx]
         ev_min = (
             tx.created_minute
             if elig.time_reference_mode == TimeReferenceMode.CREATED_TIME
             else tx.paid_minute
         )
-        event_days.append(ev_day)
 
         is_paid: z3.BoolRef = tx.status_code != world.ival(cancelled_code)
-        prior_paid_count = world.count_bools(paid_tx_flags)
-        current_paid_ordinal: z3.ArithRef = prior_paid_count + 1
-        paid_tx_flags.append(is_paid)
+        # Settlement-order paid ordinal: rank paid transactions by actual `paid_abs_minute`
+        # (breaking ties by `tx_index`), matching real-world payment completion order even
+        # when an earlier-created order settles after a later-created instant order.
+        predecessors = world.settled_before[idx]
+        prior_paid_before_i = list(predecessors.values())
+        current_paid_ordinal: z3.ArithRef = world.count_bools(prior_paid_before_i) + 1
 
         if elig.order_sequence_mode == OrderSequenceMode.FIRST_ATTEMPTED_TX:
             seq_ok: z3.BoolRef = world.bval(idx == 0)
@@ -578,10 +632,24 @@ def compile_campaign_spec(world: SymbolicWorld, spec: CampaignSpec) -> CompiledC
         if not elig.allow_stacking_other_promos:
             tx_checks.append(z3.Not(tx.has_other_promo))
 
-        prior_campaign_uses = world.count_bools(quota_active_flags)
-        prior_same_day_uses = world.count_bools(
-            [z3.And(quota_active_flags[j], event_days[j] == ev_day) for j in range(idx)]
-        )
+        active_flags_now: list[z3.BoolRef] = []
+        same_day_flags: list[z3.BoolRef] = []
+        monetary_now: list[z3.ArithRef] = []
+        for j, earlier in predecessors.items():
+            counted = step_initial[j]
+            if caps.quota_consumption_mode == QuotaConsumptionMode.RESTORE_ON_FULL_CLAWBACK:
+                counted = z3.If(
+                    world.txs[j].refund_abs_minute <= tx.paid_abs_minute, step_final[j], counted
+                )
+            active = z3.And(earlier, counted > zero)
+            active_flags_now.append(active)
+            if caps.max_uses_per_day is not None:
+                same_day_flags.append(z3.And(active, event_days[j] == ev_day))
+            if caps.max_total_reward_per_user is not None:
+                monetary_now.append(z3.If(earlier, counted, zero))
+
+        prior_campaign_uses = world.count_bools(active_flags_now)
+        prior_same_day_uses = world.count_bools(same_day_flags)
         if elig.order_sequence_mode == OrderSequenceMode.FIRST_QUALIFYING:
             tx_checks.append(prior_campaign_uses == zero)
         if caps.max_uses_per_day is not None:
@@ -599,7 +667,7 @@ def compile_campaign_spec(world: SymbolicWorld, spec: CampaignSpec) -> CompiledC
         )
 
         if caps.max_total_reward_per_user is not None:
-            prior_monetary = world.sum_ints(monetary_counted)
+            prior_monetary = world.sum_ints(monetary_now)
             rem_budget = z3_max(zero, world.ival(caps.max_total_reward_per_user) - prior_monetary)
             if caps.monetary_cap_behavior == MonetaryCapBehavior.CLIP:
                 capped_candidate = z3_min(candidate, rem_budget)
@@ -655,18 +723,14 @@ def compile_campaign_spec(world: SymbolicWorld, spec: CampaignSpec) -> CompiledC
             is_no_refund, initial_granted, refund_adjusted, ctx=world.ctx
         )
 
-        if caps.quota_consumption_mode == QuotaConsumptionMode.CONSUME_ON_PAID_NO_RESTORE:
-            quota_active_flags.append(initial_granted > zero)
-            monetary_counted.append(initial_granted)
-        else:
-            quota_active_flags.append(final_net > zero)
-            monetary_counted.append(final_net)
+        world.constraints.extend(
+            (step_initial[idx] == initial_granted, step_final[idx] == final_net)
+        )
 
-        step_initial.append(initial_granted)
-        step_final.append(final_net)
-
-    return CompiledCampaignOutputs(
+    outputs = CompiledCampaignOutputs(
         step_initial_rewards=step_initial,
         step_final_rewards=step_final,
         total_final_reward=world.sum_ints(step_final),
     )
+    world.compiled_campaigns[key] = outputs
+    return outputs

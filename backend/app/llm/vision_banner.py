@@ -11,6 +11,7 @@ Enables:
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -81,26 +82,49 @@ def extract_banner_from_image(
     clean_b64, detected_mime = _strip_data_url(image_base64)
     final_mime = mime_type if not image_base64.strip().startswith("data:") else detected_mime
 
-    gemini_prov: GeminiStructuredProvider | None = None
-    for p in promo_compiler.llm_client.providers:
-        if isinstance(p, GeminiStructuredProvider):
-            gemini_prov = p
-            break
+    vision_providers = [
+        p
+        for p in promo_compiler.llm_client.ordered_active_providers()
+        if isinstance(p, GeminiStructuredProvider) and p.supports_vision
+    ]
 
-    if gemini_prov is not None and clean_b64:
-        try:
-            raw_json = gemini_prov.generate_vision_json(
-                system_prompt=_VISION_SYSTEM_PROMPT,
-                user_prompt="Đọc toàn bộ nội dung khuyến mãi trên ảnh Banner này và xuất JSON.",
-                image_base64=clean_b64,
-                mime_type=final_mime,
-                json_schema=BannerVisionExtractedPayload.model_json_schema(),
+    if vision_providers and clean_b64:
+        scope = promo_compiler.llm_client.current_request
+        tenant = scope.tenant_id if scope else "default"
+        vision_key = hashlib.sha256(f"vision:{tenant}:{final_mime}:{clean_b64}".encode()).hexdigest()
+        cached_v = promo_compiler.llm_client.get_cached_vision_json(vision_key)
+        if cached_v is not None:
+            return BannerVisionExtractedPayload.model_validate_json(cached_v), "vision-cache"
+
+        vision_errors: list[str] = []
+        for gemini_prov in vision_providers:
+            try:
+                promo_compiler.llm_client.reserve_live_call()
+                raw_json = gemini_prov.generate_vision_json(
+                    system_prompt=_VISION_SYSTEM_PROMPT,
+                    user_prompt="Đọc toàn bộ nội dung khuyến mãi trên ảnh Banner này và xuất JSON.",
+                    image_base64=clean_b64,
+                    mime_type=final_mime,
+                    json_schema=BannerVisionExtractedPayload.model_json_schema(),
+                )
+                parsed = BannerVisionExtractedPayload.model_validate_json(raw_json)
+                promo_compiler.llm_client.set_cached_vision_json(
+                    vision_key, parsed.model_dump_json()
+                )
+                return parsed, gemini_prov.provider_name
+            except LLMProviderError as exc:
+                promo_compiler.llm_client.mark_provider_cooldown(
+                    gemini_prov.provider_name, exc.status_code
+                )
+                vision_errors.append(f"[{gemini_prov.provider_name}]: {exc}")
+            except Exception as exc:
+                vision_errors.append(f"[{gemini_prov.provider_name}]: {exc}")
+
+        if fallback_ocr_text_vi is None:
+            raise LLMProviderError(
+                "Không thể đọc ảnh Banner qua các mô hình Gemini Vision: "
+                + " | ".join(vision_errors[:4])
             )
-            parsed = BannerVisionExtractedPayload.model_validate_json(raw_json)
-            return parsed, gemini_prov.provider_name
-        except Exception as exc:
-            if fallback_ocr_text_vi is None:
-                raise LLMProviderError(f"Không thể đọc ảnh Banner qua Gemini Vision: {exc}") from exc
 
     if fallback_ocr_text_vi and fallback_ocr_text_vi.strip():
         txt = fallback_ocr_text_vi.strip()

@@ -27,6 +27,7 @@ from app.engine.z3_compiler import (
 )
 from app.schema.promo_ir import (
     CampaignSpec,
+    CoverageTier,
     CustomerProfile,
     OrderSequenceMode,
     PaymentSource,
@@ -73,6 +74,10 @@ class ShopperCheckResult(BaseModel):
     baseline_trace: PayoutTrace
 
 
+def _fmt_vnd_dot(val: int) -> str:
+    return f"{val:,}".replace(",", ".") + "đ"
+
+
 def _describe_advice_vi(
     planned: TxEvent,
     rec: TxEvent,
@@ -83,10 +88,10 @@ def _describe_advice_vi(
     actions: list[str] = []
     added = rec.gross_amount - planned.gross_amount
     if added > 0:
-        actions.append(f"mua thêm {added:,}đ tiền hàng")
+        actions.append(f"mua thêm {_fmt_vnd_dot(added)} tiền hàng")
     if rec.other_discount < planned.other_discount:
         dropped = planned.other_discount - rec.other_discount
-        actions.append(f"gỡ mã giảm phụ {dropped:,}đ")
+        actions.append(f"gỡ mã giảm phụ {_fmt_vnd_dot(dropped)}")
     if not rec.has_other_promo and planned.has_other_promo:
         actions.append("tắt ưu đãi dùng kèm đang xung đột")
     if rec.payment_source != planned.payment_source:
@@ -98,12 +103,13 @@ def _describe_advice_vi(
     act_str = ", ".join(actions) if actions else "giữ nguyên giỏ hàng"
     if pocket_delta < 0:
         return (
-            f"Chỉ cần {act_str}: nhận hoàn {new_reward:,}đ (tăng +{new_reward - old_reward:,}đ), "
-            f"giúp bạn tiết kiệm thẳng {-pocket_delta:,}đ tiền thực chi!"
+            f"Chỉ cần {act_str}: nhận hoàn {_fmt_vnd_dot(new_reward)} "
+            f"(tăng +{_fmt_vnd_dot(new_reward - old_reward)}), "
+            f"giúp bạn tiết kiệm thẳng {_fmt_vnd_dot(-pocket_delta)} tiền thực chi!"
         )
     return (
-        f"Gợi ý mở khóa ưu đãi: {act_str} để nhận {new_reward:,}đ tiền hoàn "
-        f"(chỉ bù thêm {pocket_delta:,}đ cho phần hàng mua thêm)."
+        f"Gợi ý mở khóa ưu đãi: {act_str} để nhận {_fmt_vnd_dot(new_reward)} tiền hoàn "
+        f"(chỉ bù thêm {_fmt_vnd_dot(pocket_delta)} cho phần hàng mua thêm)."
     )
 
 
@@ -141,6 +147,17 @@ def optimize_shopper_cart(
     last_step = baseline_trace.steps[-1]
     current_reward = last_step.final_net_reward
     current_pocket = target_tx.net_incl_shipping - current_reward
+    if spec.unmodeled_clauses or any(
+        clause.tier == CoverageTier.UNMODELED for clause in spec.clause_coverage
+    ):
+        return ShopperCheckResult(
+            qualifies_currently=False,
+            current_reward_vnd=current_reward,
+            current_out_of_pocket_vnd=current_pocket,
+            trap_warnings_vi=["Số tiền chỉ tính trên phần thể lệ đã mô hình hóa. "
+                              "Cần người duyệt trước khi tư vấn điều chỉnh đơn."],
+            baseline_trace=baseline_trace,
+        )
 
     # Build symbolic optimization problem where tx 1..K-1 and customer are pinned,
     # and tx K can adjust controllable checkout levers.
@@ -460,12 +477,44 @@ def _eval_two_order_plan(
     return r1, r2
 
 
+# Service categories that CANNOT be merged into one checkout receipt with another service
+_NON_MERGEABLE_SERVICES: frozenset[TxCategory] = frozenset(
+    {
+        TxCategory.MOVIE,
+        TxCategory.BILL_ELECTRIC,
+        TxCategory.BILL_WATER,
+        TxCategory.TELECOM_TOPUP,
+        TxCategory.P2P_TRANSFER,
+    }
+)
+
+
+def _can_checkout_as_single_order(sub_items: list[ShoppingCartItem]) -> bool:
+    """Return False if `sub_items` mixes incompatible merchant/service types (e.g. Movie + Rice)."""
+    cats = {it.category for it in sub_items}
+    if len(cats) <= 1:
+        return True
+    # Any non-mergeable standalone service cannot share 1 receipt with a different category
+    return not any(c in _NON_MERGEABLE_SERVICES for c in cats)
+
+
+def _candidate_sources_for_voucher(
+    voucher: CampaignSpec, allowed_user_sources: list[PaymentSource] | None
+) -> list[PaymentSource]:
+    v_sources = voucher.eligibility.allowed_payment_sources or [PaymentSource.MOMO_WALLET]
+    if not allowed_user_sources:
+        return list(v_sources)
+    user_set = set(allowed_user_sources)
+    return [s for s in v_sources if s in user_set]
+
+
 def optimize_multi_voucher_order_split(
     items: list[ShoppingCartItem],
     vouchers: list[CampaignSpec],
     customer: CustomerProfile,
     shipping_fee_per_order_vnd: int = 0,
     checkout_minute: int = 730,
+    allowed_user_sources: list[PaymentSource] | None = None,
 ) -> MultiVoucherSplitResult:
     """Find global optimum across merging vs ordered 2-way splitting, voucher & payment choices."""
     if not items or len(items) > 6:
@@ -474,27 +523,35 @@ def optimize_multi_voucher_order_split(
         raise ValueError("Danh sách Ví Ưu Đãi cần từ 1 đến 6 voucher.")
 
     total_merch = sum(i.price_vnd for i in items)
+    default_ps = (
+        allowed_user_sources[0] if allowed_user_sources else PaymentSource.MOMO_WALLET
+    )
+    can_merge_all = _can_checkout_as_single_order(items)
 
-    # 1. Evaluate ALL Merged 1-Order candidates `(v, ps)` (permutation-invariant category subtotal!)
-    best_merge_reward = -1
+    # 1. Evaluate ALL Merged 1-Order candidates `(v, ps)` (only if categories are mergeable!)
+    best_merge_reward = 0
     best_merge_v = vouchers[0]
-    best_merge_ps = PaymentSource.MOMO_WALLET
+    best_merge_ps = default_ps
 
-    for v in vouchers:
-        candidate_sources = v.eligibility.allowed_payment_sources or [PaymentSource.MOMO_WALLET]
-        for ps in candidate_sources:
-            tx_merged = _build_tx_for_voucher(
-                items, v, 1, checkout_minute, shipping_fee_per_order_vnd, ps
-            )
-            rw = (
-                evaluate_campaign(v, customer, [tx_merged]).steps[0].final_net_reward
-                if tx_merged is not None
-                else 0
-            )
-            if rw > best_merge_reward:
-                best_merge_reward = rw
-                best_merge_v = v
-                best_merge_ps = ps
+    if can_merge_all:
+        best_merge_reward = -1
+        for v in vouchers:
+            candidate_sources = _candidate_sources_for_voucher(v, allowed_user_sources)
+            for ps in candidate_sources:
+                tx_merged = _build_tx_for_voucher(
+                    items, v, 1, checkout_minute, shipping_fee_per_order_vnd, ps
+                )
+                rw = (
+                    evaluate_campaign(v, customer, [tx_merged]).steps[0].final_net_reward
+                    if tx_merged is not None
+                    else 0
+                )
+                if rw > best_merge_reward:
+                    best_merge_reward = rw
+                    best_merge_v = v
+                    best_merge_ps = ps
+        if best_merge_reward < 0:
+            best_merge_reward = 0
 
     merged_pocket = total_merch + shipping_fee_per_order_vnd - best_merge_reward
     merged_step = PlannedSubOrderExecution(
@@ -528,7 +585,8 @@ def optimize_multi_voucher_order_split(
 
     # 2. Evaluate ALL Ordered 2-Order Partitions `(mask = 1 .. 2^N - 2)`
     n = len(items)
-    best_split_pocket = merged_pocket
+    # If incompatible services CANNOT legally be merged into 1 receipt, force searching valid splits!
+    best_split_pocket = merged_pocket if can_merge_all else 10**12
     best_split_steps: list[PlannedSubOrderExecution] | None = None
     best_split_cashback = best_merge_reward
     seq_warning: str | None = None
@@ -536,13 +594,15 @@ def optimize_multi_voucher_order_split(
     for mask in range(1, (1 << n) - 1):
         sub1 = [items[i] for i in range(n) if (mask & (1 << i)) != 0]
         sub2 = [items[i] for i in range(n) if (mask & (1 << i)) == 0]
+        if not (_can_checkout_as_single_order(sub1) and _can_checkout_as_single_order(sub2)):
+            continue
         m1 = sum(i.price_vnd for i in sub1)
         m2 = sum(i.price_vnd for i in sub2)
 
         for v1 in vouchers:
-            ps1_list = v1.eligibility.allowed_payment_sources or [PaymentSource.MOMO_WALLET]
+            ps1_list = _candidate_sources_for_voucher(v1, allowed_user_sources) or [default_ps]
             for v2 in vouchers:
-                ps2_list = v2.eligibility.allowed_payment_sources or [PaymentSource.MOMO_WALLET]
+                ps2_list = _candidate_sources_for_voucher(v2, allowed_user_sources) or [default_ps]
                 for ps1 in ps1_list:
                     for ps2 in ps2_list:
                         r1, r2 = _eval_two_order_plan(
@@ -556,6 +616,12 @@ def optimize_multi_voucher_order_split(
                             shipping_fee_per_order_vnd,
                             checkout_minute,
                         )
+                        # Zero out reward if source wasn't actually allowed by user wallet
+                        if allowed_user_sources:
+                            if ps1 not in v1.eligibility.allowed_payment_sources:
+                                r1 = 0
+                            if ps2 not in v2.eligibility.allowed_payment_sources:
+                                r2 = 0
                         tot_cb = r1 + r2
                         tot_ship = 2 * shipping_fee_per_order_vnd
                         tot_pocket = total_merch + tot_ship - tot_cb
@@ -612,7 +678,18 @@ def optimize_multi_voucher_order_split(
                             ]
 
     if best_split_steps is not None:
-        extra_saved = merged_pocket - best_split_pocket
+        extra_saved = max(0, merged_pocket - best_split_pocket) if can_merge_all else 0
+        headline_split = (
+            (
+                f"TÁCH THÀNH 2 ĐƠN LỜI HƠN {extra_saved:,}đ (đã trừ phí ship): Tổng hoàn "
+                f"{best_split_cashback:,}đ so với {best_merge_reward:,}đ khi gộp chung 1 đơn!"
+            )
+            if can_merge_all
+            else (
+                f"BẮT BUỘC TÁCH 2 ĐƠN (dịch vụ khác ngành không thể gộp chung 1 hóa đơn): "
+                f"Tổng hoàn tối ưu {best_split_cashback:,}đ!"
+            )
+        ).replace(",", ".")
         return MultiVoucherSplitResult(
             recommended_strategy="SPLIT_2_ORDERS",
             optimal_steps=best_split_steps,
@@ -624,12 +701,7 @@ def optimize_multi_voucher_order_split(
             merged_best_out_of_pocket_vnd=merged_pocket,
             extra_net_saving_vs_merge_vnd=extra_saved,
             sequence_sensitivity_note_vi=seq_warning,
-            headline_advice_vi=(
-                f"TÁCH THÀNH 2 ĐƠN LỜI HƠN {extra_saved:,}đ (đã trừ phí ship): Tổng hoàn "
-                f"{best_split_cashback:,}đ so với {best_merge_reward:,}đ khi gộp chung 1 đơn!".replace(
-                    ",", "."
-                )
-            ),
+            headline_advice_vi=headline_split,
         )
 
     ship_note = (
