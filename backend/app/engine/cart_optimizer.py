@@ -25,6 +25,7 @@ from app.engine.z3_compiler import (
     compile_campaign_spec,
     enum_to_code,
 )
+from app.llm.compiler import has_unresolved_source_conflict
 from app.schema.promo_ir import (
     CampaignSpec,
     CoverageTier,
@@ -147,8 +148,10 @@ def optimize_shopper_cart(
     last_step = baseline_trace.steps[-1]
     current_reward = last_step.final_net_reward
     current_pocket = target_tx.net_incl_shipping - current_reward
-    if spec.unmodeled_clauses or any(
-        clause.tier == CoverageTier.UNMODELED for clause in spec.clause_coverage
+    if (
+        spec.unmodeled_clauses
+        or has_unresolved_source_conflict(spec)
+        or any(clause.tier != CoverageTier.FORMALIZED for clause in spec.clause_coverage)
     ):
         return ShopperCheckResult(
             qualifies_currently=False,
@@ -521,6 +524,13 @@ def optimize_multi_voucher_order_split(
         raise ValueError("Danh sách giỏ hàng cần từ 1 đến 6 món.")
     if not vouchers or len(vouchers) > 6:
         raise ValueError("Danh sách Ví Ưu Đãi cần từ 1 đến 6 voucher.")
+    if any(
+        v.unmodeled_clauses
+        or has_unresolved_source_conflict(v)
+        or any(cl.tier != CoverageTier.FORMALIZED for cl in v.clause_coverage)
+        for v in vouchers
+    ):
+        raise ValueError("Có voucher cần người duyệt thể lệ trước khi tối ưu giỏ hàng.")
 
     total_merch = sum(i.price_vnd for i in items)
     default_ps = (
@@ -702,6 +712,12 @@ def optimize_multi_voucher_order_split(
             extra_net_saving_vs_merge_vnd=extra_saved,
             sequence_sensitivity_note_vi=seq_warning,
             headline_advice_vi=headline_split,
+        )
+
+    if not can_merge_all:
+        raise ValueError(
+            "Các nhóm dịch vụ trong giỏ không thể thanh toán chung. "
+            "Không có phương án hợp lệ trong phạm vi tối đa hai đơn."
         )
 
     ship_note = (

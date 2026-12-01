@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.synthesizer import verify_equivalence
 from app.llm.compiler import VietnamesePromoCompiler
-from app.llm.providers import GeminiStructuredProvider, LLMProviderError
+from app.llm.providers import GeminiStructuredProvider, LLMProviderError, resolved_provider_name
 from app.schema.promo_ir import CampaignSpec, EquivalenceVerificationResult
 
 
@@ -111,7 +111,7 @@ def extract_banner_from_image(
                 promo_compiler.llm_client.set_cached_vision_json(
                     vision_key, parsed.model_dump_json()
                 )
-                return parsed, gemini_prov.provider_name
+                return parsed, resolved_provider_name(gemini_prov.provider_name, raw_json)
             except LLMProviderError as exc:
                 promo_compiler.llm_client.mark_provider_cooldown(
                     gemini_prov.provider_name, exc.status_code

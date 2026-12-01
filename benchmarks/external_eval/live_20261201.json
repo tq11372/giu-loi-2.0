@@ -1,0 +1,906 @@
+{
+  "input_file": "blind_eval_25.jsonl",
+  "source_sha256": {
+    "app.engine/__init__.py": "b45f15c82cb7b708bee443371ca6da948ff42b72c748168f6d53b80fa43be417",
+    "app.engine/blast_radius.py": "e991a7511fc1a39bcb0de8b402ee685756cb44fdea003a9d3c27c682db9ceb6a",
+    "app.engine/cart_optimizer.py": "7b390789b6a10d6c6cc481a30e959dc578b1c262492f2c7692ec0a1e038df42d",
+    "app.engine/interpreter.py": "c8d765590d9cc631af598c24c29d0a4c6ff438076ad827426fd95b76f1d3af07",
+    "app.engine/stacking_verifier.py": "0bb9d793846f91970fab7000097a87da7764d0b1e5b1b6c8d988f3c7ffad4b44",
+    "app.engine/synthesizer.py": "7d62a0e13603e8f44eab9e70a5d9137147c3b7fd44c46e466fcc37f9ea976518",
+    "app.engine/z3_compiler.py": "77739b7dbff99e8f3b062aab825524b91cca655959ccd0e1261c3c74ce676dc8",
+    "app.llm/__init__.py": "9df0dd2428f77b0bfab833bd9502203257c4183bb7e6c66f44722b04060ef53c",
+    "app.llm/ambiguity.py": "a2033d5c7964bc11167e47fd337573e9a1a268e77a70cca2bcf6660e85c8ed29",
+    "app.llm/backtranslator.py": "6c81a395f7e32d0de6ea6bbcb15b20b45d022c7b53b8fc5505800f5d8a5d2e95",
+    "app.llm/compiler.py": "4606bc2f96201599cf2a970a0474c8cc93486910447fb21138ff60ee96ea4627",
+    "app.llm/legacy_adapter.py": "b2c85531694ddadc00c0770b04e9c3f0b6433cbe2c739f81cfc5e1e54ab3b6dd",
+    "app.llm/orphan_checker.py": "466a7a268e54f0e4fec7c705b7d7b6b1c238e156abaf4f542b3b426402ff3adb",
+    "app.llm/patcher.py": "68fa05a01b82191ffb462e77e752fc9d3bc1f2e653d601edf1294664ed28c3b9",
+    "app.llm/persistent_compiler.py": "3505843f031631ddc08340837d24703ced3c622e6117a55e6aa5985b4f77e3a8",
+    "app.llm/providers.py": "28a3f82ba474acb0b0fdb717f3be9d53d93f2057f1d304f172581e78bcb22f34",
+    "app.llm/segmenter.py": "67a53e3dc0fabdebdcd01ab6339025328e459650f96c533cff1ac2e451b6eb00",
+    "app.llm/vision_banner.py": "5dac39884a1319218fa044174d1740840eb9b9443bdc9a4ab3dcfb4c80592b83",
+    "app.schema/__init__.py": "6e1bb78fb21d6f528f59a0718e5c607d088f132e6bc3ea9c544d3d4b916baf52",
+    "app.schema/promo_ir.py": "349d7f5b87243c5b76deaa9454a3d35bb12806a96259c6fd9e4ea90e4f0050c2"
+  },
+  "input_sha256": "f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90",
+  "started_utc": "2026-11-30T17:53:41.829580+00:00",
+  "total_cases": 25,
+  "prefer_llm": true,
+  "configured_providers": [
+    "gemini:gemini-3.5-flash-lite",
+    "gemini:gemini-3.1-flash-lite"
+  ],
+  "requested_gemini_model": "gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+  "max_horizon": 4,
+  "unmodeled_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 20,
+    "tn": 1,
+    "fp": 4,
+    "fn": 0,
+    "precision_pct": 83.33,
+    "recall_pct": 100.0,
+    "f1_pct": 90.91,
+    "false_positive_rate_pct": 80.0
+  },
+  "ambiguity_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 21,
+    "tn": 2,
+    "fp": 0,
+    "fn": 2,
+    "precision_pct": 100.0,
+    "recall_pct": 91.3,
+    "f1_pct": 95.45,
+    "false_positive_rate_pct": 0.0
+  },
+  "z3_bug_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 25,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": null
+  },
+  "cases": [
+    {
+      "case_id": "VN01",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2058.6,
+      "provider_ms": 2045.32,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 36.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN02",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1777.9,
+      "provider_ms": 1774.1,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 90.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN03",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2145.6,
+      "provider_ms": 2141.58,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 44.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN04",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2422.5,
+      "provider_ms": 2419.16,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 106.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN05",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1960.5,
+      "provider_ms": 1956.12,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 39.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN06",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2620.4,
+      "provider_ms": 2612.4,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 163.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN07",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2543.5,
+      "provider_ms": 2538.06,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 79.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN08",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 2263.1,
+      "provider_ms": 2258.75,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 72.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN09",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1772.0,
+      "provider_ms": 1766.83,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 352.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN10",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2327.9,
+      "provider_ms": 2315.34,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 78.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN11",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2367.1,
+      "provider_ms": 2363.27,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 164.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN12",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2277.7,
+      "provider_ms": 2272.55,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 186.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN13",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2460.0,
+      "provider_ms": 2454.38,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 120.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN14",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1948.5,
+      "provider_ms": 1941.9,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 63.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN15",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2543.8,
+      "provider_ms": 2538.81,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 118.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN16",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2070.8,
+      "provider_ms": 2065.92,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 56.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN17",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2626.5,
+      "provider_ms": 2622.22,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 39.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN18",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3115.5,
+      "provider_ms": 3112.07,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 39.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN19",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2468.6,
+      "provider_ms": 2462.23,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 87.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN20",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2312.3,
+      "provider_ms": 2308.61,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 34.8,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN21",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 2859.6,
+      "provider_ms": 2855.93,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 52.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN22",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 3127.5,
+      "provider_ms": 3123.38,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 45.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN23",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3072.9,
+      "provider_ms": 3069.34,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 180.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN24",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 3788.0,
+      "provider_ms": 3783.51,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 102.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN25",
+      "engine": "gemini:gemini-3.5-flash-lite",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2109.9,
+      "provider_ms": 2106.33,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 47.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    }
+  ]
+}

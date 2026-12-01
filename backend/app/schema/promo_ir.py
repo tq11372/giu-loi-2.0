@@ -774,6 +774,12 @@ class CampaignSpec(BaseModel):
         default=None,
         description="Nguyên văn thể lệ tiếng Việt (nếu biên dịch từ ngôn ngữ tự nhiên).",
     )
+    source_conflict_resolutions: dict[
+        Literal["CONFLICT_USER_ELIGIBILITY", "CONFLICT_REWARD_CAP"], Literal["A", "B"]
+    ] = Field(
+        default_factory=dict,
+        description="Lựa chọn đã chốt của người duyệt cho mâu thuẫn trong nguyên văn.",
+    )
     eligibility: EligibilityRule = Field(default_factory=EligibilityRule)
     reward: RewardFormula = Field(default_factory=RewardFormula)
     caps_and_lifecycle: CapAndLifecyclePolicy = Field(default_factory=CapAndLifecyclePolicy)

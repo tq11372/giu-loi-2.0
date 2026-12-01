@@ -1,0 +1,898 @@
+{
+  "input_file": "blind_eval_25.jsonl",
+  "source_sha256": {
+    "app.engine/__init__.py": "b45f15c82cb7b708bee443371ca6da948ff42b72c748168f6d53b80fa43be417",
+    "app.engine/blast_radius.py": "e991a7511fc1a39bcb0de8b402ee685756cb44fdea003a9d3c27c682db9ceb6a",
+    "app.engine/cart_optimizer.py": "3a7d108c11772f821236c6471593cf3699d447b20ddbfe26f9840138ef8698db",
+    "app.engine/interpreter.py": "c8d765590d9cc631af598c24c29d0a4c6ff438076ad827426fd95b76f1d3af07",
+    "app.engine/stacking_verifier.py": "0bb9d793846f91970fab7000097a87da7764d0b1e5b1b6c8d988f3c7ffad4b44",
+    "app.engine/synthesizer.py": "7d62a0e13603e8f44eab9e70a5d9137147c3b7fd44c46e466fcc37f9ea976518",
+    "app.engine/z3_compiler.py": "77739b7dbff99e8f3b062aab825524b91cca655959ccd0e1261c3c74ce676dc8",
+    "app.llm/__init__.py": "9df0dd2428f77b0bfab833bd9502203257c4183bb7e6c66f44722b04060ef53c",
+    "app.llm/ambiguity.py": "a2033d5c7964bc11167e47fd337573e9a1a268e77a70cca2bcf6660e85c8ed29",
+    "app.llm/backtranslator.py": "6c81a395f7e32d0de6ea6bbcb15b20b45d022c7b53b8fc5505800f5d8a5d2e95",
+    "app.llm/compiler.py": "31294c77ff48661aa23c817f941ba580ce2ba5ee8f5a0947f9c612671cf25ea2",
+    "app.llm/legacy_adapter.py": "b2c85531694ddadc00c0770b04e9c3f0b6433cbe2c739f81cfc5e1e54ab3b6dd",
+    "app.llm/orphan_checker.py": "466a7a268e54f0e4fec7c705b7d7b6b1c238e156abaf4f542b3b426402ff3adb",
+    "app.llm/patcher.py": "68fa05a01b82191ffb462e77e752fc9d3bc1f2e653d601edf1294664ed28c3b9",
+    "app.llm/persistent_compiler.py": "3505843f031631ddc08340837d24703ced3c622e6117a55e6aa5985b4f77e3a8",
+    "app.llm/providers.py": "56ca0beddc5ecc669bc7165d8e09b3d593068db2bda8bc823e84ce81808bf942",
+    "app.llm/segmenter.py": "ace56822d6d2beaba05b96fddcb5945418e444d1150ef631e2b286dc78c77e51",
+    "app.llm/vision_banner.py": "5dac39884a1319218fa044174d1740840eb9b9443bdc9a4ab3dcfb4c80592b83",
+    "app.schema/__init__.py": "6e1bb78fb21d6f528f59a0718e5c607d088f132e6bc3ea9c544d3d4b916baf52",
+    "app.schema/promo_ir.py": "349d7f5b87243c5b76deaa9454a3d35bb12806a96259c6fd9e4ea90e4f0050c2"
+  },
+  "input_sha256": "f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90",
+  "started_utc": "2026-11-30T18:16:34.557330+00:00",
+  "total_cases": 25,
+  "prefer_llm": false,
+  "configured_providers": [],
+  "requested_gemini_model": null,
+  "max_horizon": 4,
+  "unmodeled_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 20,
+    "tn": 5,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": 0.0
+  },
+  "ambiguity_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 19,
+    "tn": 2,
+    "fp": 0,
+    "fn": 4,
+    "precision_pct": 100.0,
+    "recall_pct": 82.61,
+    "f1_pct": 90.48,
+    "false_positive_rate_pct": 0.0
+  },
+  "z3_bug_detection": {
+    "n": 25,
+    "decided": 25,
+    "abstained": 0,
+    "tp": 25,
+    "tn": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision_pct": 100.0,
+    "recall_pct": 100.0,
+    "f1_pct": 100.0,
+    "false_positive_rate_pct": null
+  },
+  "cases": [
+    {
+      "case_id": "VN01",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 7.2,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 77.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN02",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 135.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN03",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 106.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN04",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.6,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 111.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN05",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 108.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN06",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 2.2,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 160.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN07",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 2.1,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 123.2,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN08",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1.3,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 139.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN09",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1.1,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 101.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN10",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1.3,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 224.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN11",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT",
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 193.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN12",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.8,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "AMBIGUOUS"
+        }
+      ],
+      "verify_ms": 276.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN13",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1.4,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "AMBIGUOUS"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 75.7,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN14",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.9,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 44.1,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN15",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 1.2,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 115.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN16",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 98.3,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN17",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.8,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 111.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN18",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 104.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN19",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1.0,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 46.4,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN20",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.6,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 58.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN21",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.9,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 50.9,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN22",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": false,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": false,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 5.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "FORMALIZED"
+        }
+      ],
+      "verify_ms": 64.0,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN23",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.8,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_PERCENTAGE_ROUNDING"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 162.6,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN24",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": false,
+        "bug": true
+      },
+      "compile_ms": 1.0,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        },
+        {
+          "id": "c2",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 61.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    },
+    {
+      "case_id": "VN25",
+      "engine": "deterministic-vi-grammar",
+      "status": "OK",
+      "expected": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "predicted": {
+        "unmodeled": true,
+        "ambiguity": true,
+        "bug": true
+      },
+      "compile_ms": 0.7,
+      "provider_ms": null,
+      "compilation_degraded": false,
+      "questions": [
+        "AMB_THRESHOLD_BASIS_DISCOUNT"
+      ],
+      "clauses": [
+        {
+          "id": "c1",
+          "tier": "UNMODELED"
+        }
+      ],
+      "verify_ms": 43.5,
+      "verdict": "COUNTEREXAMPLE_FOUND",
+      "witness_replays_mutation": true,
+      "provider_failures": []
+    }
+  ]
+}

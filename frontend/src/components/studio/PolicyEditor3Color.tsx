@@ -21,6 +21,7 @@ interface PolicyEditor3ColorProps {
   ambiguityQuestions: AmbiguityQuestion[];
   selectedResolutions: Record<string, "A" | "B">;
   onSelectResolution: (ambiguityId: string, choice: "A" | "B") => void;
+  isResolving: boolean;
   onAnalyzeText: () => void;
   isAnalyzing: boolean;
   compilerEngine?: string;
@@ -33,6 +34,7 @@ export function PolicyEditor3Color({
   ambiguityQuestions,
   selectedResolutions,
   onSelectResolution,
+  isResolving,
   onAnalyzeText,
   isAnalyzing,
   compilerEngine,
@@ -116,9 +118,6 @@ export function PolicyEditor3Color({
               Thể lệ khách hàng đọc
             </h2>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Nhập hoặc sửa bất kỳ điều khoản khuyến mãi nào để AI biên dịch sang công thức toán
-          </p>
         </div>
         <button
           type="button"
@@ -135,19 +134,23 @@ export function PolicyEditor3Color({
       <div className="p-4">
         <textarea
           aria-label="Thể lệ khách hàng đọc"
+          aria-describedby="policy-data-notice"
           value={promiseText}
           onChange={(e) => onPromiseTextChange(e.target.value)}
           rows={4}
           placeholder="Ví dụ: Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ..."
           className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
         />
+        <p id="policy-data-notice" className="mt-1 text-xs text-slate-600">
+          Chỉ nhập nội dung công khai hoặc giả lập. Khi bật AI, văn bản có thể được gửi đến nhà cung cấp AI.
+        </p>
 
         {/* 3-Color Semantic Coverage Map */}
         {clauseCoverage.length > 0 && (
           <div className="mt-3.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Bản đồ Phủ Ngữ nghĩa 3 Màu (Nhấn vào câu để soi công thức)
+                Cách hệ thống đọc từng điều khoản
               </span>
               <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-medium">
                 <span className="inline-flex items-center gap-1 text-emerald-800">
@@ -165,28 +168,24 @@ export function PolicyEditor3Color({
             <div className="space-y-1 text-sm leading-7">{renderHighlightedText()}</div>
 
             {activeClause && (
-              <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-xs">
-                <div className="flex items-center justify-between font-semibold text-slate-800">
-                  <span>Mệnh đề [{activeClause.clause_id}] — Phân loại: {activeClause.tier}</span>
-                  {compilerEngine && (
-                    <span className="font-mono text-[11px] text-slate-400">
-                      Engine: {compilerEngine}
-                    </span>
-                  )}
-                </div>
+              <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                {activeClause.warning_note && <p className="text-orange-800">{activeClause.warning_note}</p>}
+                <details>
+                  <summary className="cursor-pointer font-semibold text-slate-700">Chi tiết kỹ thuật cho Kỹ sư</summary>
+                  <p className="mt-2 font-mono text-slate-700">
+                    {activeClause.clause_id} · {activeClause.tier}{compilerEngine ? ` · ${compilerEngine}` : ""}
+                  </p>
                 {activeClause.formal_summary && (
                   <p className="mt-1 font-mono text-emerald-700">
                     Quy tắc đối chiếu: {activeClause.formal_summary}
                   </p>
-                )}
-                {activeClause.warning_note && (
-                  <p className="mt-1 text-orange-700">{activeClause.warning_note}</p>
                 )}
                 {activeClause.mapped_paths && activeClause.mapped_paths.length > 0 && (
                   <p className="mt-1 text-slate-500">
                     Ánh xạ trường: <code className="font-mono">{activeClause.mapped_paths.join(", ")}</code>
                   </p>
                 )}
+                </details>
               </div>
             )}
           </div>
@@ -236,7 +235,8 @@ export function PolicyEditor3Color({
                           key={optKey}
                           type="button"
                           onClick={() => onSelectResolution(q.ambiguity_id, optKey)}
-                          className={`flex flex-col justify-between rounded-lg border p-2.5 text-left text-xs transition ${
+                          disabled={isResolving}
+                          className={`flex flex-col justify-between rounded-lg border p-2.5 text-left text-xs transition disabled:opacity-60 ${
                             chosen
                               ? "border-slate-900 bg-slate-900 text-white shadow-sm"
                               : "border-amber-300 bg-white text-slate-800 hover:border-slate-500"

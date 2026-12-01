@@ -51,7 +51,7 @@ def database_engine(raw_url: str) -> Engine:
         tls = False
     elif sslmode or binding == "require":
         tls = ssl.create_default_context()
-    engine = create_engine(url, connect_args={"ssl_context": tls})
+    engine = create_engine(url, connect_args={"ssl_context": tls}, pool_pre_ping=True)
     if binding == "require":
 
         @event.listens_for(engine, "connect")

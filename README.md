@@ -2,13 +2,15 @@
 
 **Bài dự thi chính thức: MoMo Tech Contest 2026 (`Imagine the Future Workspace — Human Centered. AI Powered`)**  
 **Đội dự thi:** `vip5trebro` (Mã đội: `TD26-532S6S`)  
-**Chủ đề đăng ký:** **Trợ lý AI** *(Trợ lý Mua sắm, Thanh toán & Vận hành Fintech)* + **An ninh mạng & Chống gian lận** *(Phát hiện lỗ hổng logic kinh doanh / chống trục lợi rút ruột ngân sách khuyến mãi)*.
+**Chủ đề chính** · **Trợ lý AI cho đội Vận hành và QA fintech**
 
 ---
 
 ## 1. Duyệt chiến dịch trước khi phát hành
 
 Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền. Ops so sánh thể lệ với cấu hình, lưu hóa đơn gây lệch làm ca hồi quy và kiểm tra lại phiên bản đã sửa.
+
+[Mở Web Studio](https://giu-loi-2-0.vercel.app/) · [Kiểm tra API](https://giu-loi-api.onrender.com/api/v1/health)
 
 Trang chủ mở S09 với điều kiện dựng sẵn. Bấm **Đọc trực tiếp thể lệ này** hoặc **Thử câu gõ nhanh không dấu (AI Live)** để chạy trình biên dịch trên văn bản. Giao diện hiển thị nguồn thực tế, có thể là nhà cung cấp AI, kết quả đã lưu hoặc quy tắc tiếng Việt. Nút **Chi tiết kỹ thuật cho Kỹ sư** mở phạm vi kiểm tra. Trang `/shopper` là phòng thử nghiệm giỏ hàng giả lập cho QA và CSKH.
 
@@ -20,7 +22,7 @@ Trang chủ mở S09 với điều kiện dựng sẵn. Bấm **Đọc trực ti
 
 ---
 
-## 3. Hướng Dẫn Chạy Nhanh (1 Lệnh Duy Nhất)
+## 3. Hướng dẫn chạy và kiểm tra
 
 ### Cách 1: Chạy bằng Docker Compose (Khuyên dùng)
 ```bash
@@ -34,14 +36,14 @@ docker compose up --build
 
 ### Cách 2: Chạy trực tiếp trên máy cục bộ (Windows / macOS / Linux)
 ```powershell
-# Terminal 1 — Backend (Python 3.12+ & uv)
+# Terminal 1 — Backend (Python 3.13 & uv)
 cd backend
-uv sync
+uv sync --locked
 uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000 --reload
 
-# Terminal 2 — Frontend (Node.js 20+)
+# Terminal 2 — Frontend (Node.js 22)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 *(Trên Windows có thể chạy nhanh bằng lệnh `.\START_LOCAL.ps1`).*
@@ -49,6 +51,8 @@ npm run dev
 ### Chạy Bộ Kiểm Thử & Tái Lập Số Liệu `GiữLời-Bench 200`
 ```bash
 cd backend
+uv run ruff check .
+uv run mypy app scripts tests
 uv run pytest -v
 PYTHONPATH=.:.. uv run python ../benchmarks/run_eval.py
 # (Tùy chọn đối chứng Direct-LLM khi có API key còn hạn mức):
@@ -57,6 +61,12 @@ PYTHONPATH=.:.. uv run python ../benchmarks/real_world_stress_test.py
 uv run python -m scripts.audit_licenses
 ```
 
+### Vận hành bản demo công khai
+
+- Đặt các khóa API và chuỗi kết nối SQL trong biến môi trường phía máy chủ. `DATABASE_URL` trên cloud trỏ vào PostgreSQL bên ngoài container. Khi thiếu biến này, backend dùng SQLite và bản ghi trên ổ đĩa Render Free có thể mất khi service ngủ hoặc khởi động lại.
+- Cấu hình mẫu thử `gemini-3.5-flash-lite`, rồi `gemini-3.1-flash-lite` và Groq `openai/gpt-oss-120b` nếu đã cấu hình khóa. Google chuyển hướng Gemini 2.5 Flash từ 01/12/2026. Groq đã ngừng Llama 3.3 70B trên Free Tier. Kiểm tra giới hạn thực tế trên tài khoản trước khi quay demo. [Google Gemini](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-models) · [Groq](https://console.groq.com/docs/changelog)
+- Thể lệ trùng và đã biên dịch thành công có thể đọc lại từ cache SQL. Khi không có kết quả AI dùng được, hệ thống đọc bằng quy tắc dự phòng và giữ quyết định ở trạng thái cần duyệt. Gói miễn phí vẫn có giới hạn lượt gọi và có thể khởi động chậm. [Render Free](https://render.com/docs/free)
+
 ---
 
 ## 4. Khai Báo Tuân Thủ Thể Lệ Cuộc Thi (Điều 12 & Điều 28)
@@ -64,7 +74,7 @@ uv run python -m scripts.audit_licenses
 ### 4.1. Khai báo Nguồn dữ liệu & Bảo vệ Dữ liệu Cá nhân (Điều 12.4)
 - **Mẫu do đội biên soạn.** 15 kịch bản mở sẵn trong `backend/app/db/seed_scenarios.py` mang theo cấu hình chuẩn hóa. 200 ca trong `benchmarks/data/giu_loi_bench_200.jsonl` là dữ liệu kiểm thử tổng hợp. Đây không phải giao dịch người dùng thật.
 - **Thể lệ công khai.** Các ca ngoài phân phối và tập đánh giá trong `benchmarks/external_eval/` dùng văn bản mô phỏng hoặc diễn đạt lại; xem xuất xứ và trạng thái nhãn trong từng bộ. Kết quả trên mẫu tổng hợp có ý nghĩa trong phạm vi và cấu hình ghi ở báo cáo tương ứng.
-- **Nội dung người dùng nhập.** Văn bản, ảnh hoặc cấu hình tự nhập là dữ liệu của phiên sử dụng. Khi bật nhà cung cấp AI, ứng dụng có thể chuyển nội dung tương ứng cho nhà cung cấp được cấu hình. Cơ sở dữ liệu lưu kết quả kiểm chứng, ca hồi quy và nhật ký duyệt; danh tính người duyệt có thể được ghi lại. Khi thử sản phẩm, chỉ dùng nội dung công khai hoặc giả lập và bỏ thông tin nhận diện khách hàng.
+- **Nội dung người dùng nhập.** Khi dùng AI, văn bản thể lệ hoặc ảnh tương ứng được gửi tới nhà cung cấp đang cấu hình. Gói Gemini miễn phí có thể dùng nội dung gửi lên để cải thiện dịch vụ theo điều khoản của Google. Cơ sở dữ liệu lưu kết quả kiểm chứng, ca hồi quy, bản dịch đã xác thực và nhật ký duyệt. Nhật ký có thể gồm định danh người duyệt. Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập trong demo công khai. [Điều khoản Gemini API](https://aistudio.google.com/docs/terms)
 
 ### 4.2. Khai báo Tài sản có sẵn (Điều 12.5 & Điều 28.1)
 - Dự án được khởi tạo mới hoàn toàn trong thời gian cuộc thi (sau ngày công bố đề 20/11/2026). Không sử dụng sản phẩm đã phát triển từ trước; chỉ sử dụng cấu trúc khung khởi tạo tiêu chuẩn của `FastAPI` và `Next.js App Router`.

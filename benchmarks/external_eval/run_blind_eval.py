@@ -99,24 +99,23 @@ def evaluate_external_blind_jsonl(
         if set(case_ids) - set(ids):
             raise ValueError("Unknown case_id in subset")
         rows = [row for row in rows if row["case_id"] in case_ids]
+    if gemini_model and not prefer_llm:
+        raise ValueError("Gemini model selection requires --prefer-llm")
+    providers = FailoverStructuredLLMClient().providers if prefer_llm else []
     if gemini_model:
-        if not prefer_llm:
-            raise ValueError("Gemini model selection requires --prefer-llm")
         models = gemini_model.split(",")
-        configured = FailoverStructuredLLMClient()
-        selected = [
+        providers = [
             p
             for model in models
-            for p in configured.providers
+            for p in providers
             if isinstance(p, GeminiStructuredProvider) and p.model_name == model
         ]
-        if set(models) != {p.model_name for p in selected}:
+        if set(models) != {p.model_name for p in providers}:
             raise ValueError(
                 f"Requested Gemini model is not configured: {gemini_model}"
             )
-        compiler = VietnamesePromoCompiler(TrialClient(selected))
-    else:
-        compiler = VietnamesePromoCompiler()
+    trial = TrialClient(providers)
+    compiler = VietnamesePromoCompiler(trial)
     started = datetime.now(UTC).isoformat()
     runtime_hashes = source_fingerprints()
     results = []
@@ -143,16 +142,18 @@ def evaluate_external_blind_jsonl(
             else None
         )
         start = perf_counter()
-        if isinstance(compiler.llm_client, TrialClient):
-            compiler.llm_client.failures.clear()
+        trial.failures.clear()
         try:
-            compiled, engine = compiler.compile(
-                row["promise_text_vi"],
-                campaign_id=row["case_id"],
-                prefer_llm=prefer_llm,
-            )
+            with trial.request_scope("blind-eval", lambda: True) as request:
+                compiled, engine = compiler.compile(
+                    row["promise_text_vi"],
+                    campaign_id=row["case_id"],
+                    prefer_llm=prefer_llm,
+                )
             result["compile_ms"] = round((perf_counter() - start) * 1000, 1)
             result["engine"] = engine
+            result["provider_ms"] = request.provider_latency_ms
+            result["compilation_degraded"] = compiled.compilation_degraded
             result["predicted"]["unmodeled"] = bool(compiled.unmodeled_clauses) or any(
                 c.tier == CoverageTier.UNMODELED for c in compiled.clause_coverage
             )
@@ -193,8 +194,7 @@ def evaluate_external_blind_jsonl(
         except Exception as exc:  # noqa: BLE001 — record one failed trial and continue the cohort
             # Provider exception messages may contain upstream details. Log the type only.
             result["status"] = f"ERROR:{type(exc).__name__}"
-        if isinstance(compiler.llm_client, TrialClient):
-            result["provider_failures"] = list(compiler.llm_client.failures)
+        result["provider_failures"] = list(trial.failures)
         results.append(result)
     return {
         "input_file": input_path.name,
@@ -203,6 +203,7 @@ def evaluate_external_blind_jsonl(
         "started_utc": started,
         "total_cases": len(rows),
         "prefer_llm": prefer_llm,
+        "configured_providers": [provider.provider_name for provider in providers],
         "requested_gemini_model": gemini_model,
         "max_horizon": 4,
         "unmodeled_detection": score(results, "unmodeled"),

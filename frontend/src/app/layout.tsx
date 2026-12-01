@@ -3,7 +3,7 @@ import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 
 export const metadata: Metadata = {
-  title: "Giữ Lời 2.0 — Kiểm chứng Tương đương Thể lệ & Cấu hình Fintech",
+  title: "Giữ Lời 2.0 — Trợ lý AI duyệt khuyến mãi",
   description:
     "Đối chiếu thể lệ khuyến mãi với cấu hình trả thưởng để đội vận hành và QA kiểm tra trước khi phát hành.",
 };

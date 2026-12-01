@@ -3,26 +3,18 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Code2, Scale, ShoppingBag } from "lucide-react";
+import { ChevronDown, Code2, Scale, ShoppingBag } from "lucide-react";
 export function Navbar() {
   const pathname = usePathname();
-  const navItems = [
-    {
-      href: "/",
-      label: "Duyệt chiến dịch",
-      sub: "Kiểm chứng Thể lệ ↔ Cấu hình",
-      icon: Scale,
-    },
+  const tools = [
     {
       href: "/shopper",
       label: "Labs QA/CSKH",
-      sub: "Thử nghiệm B2C",
       icon: ShoppingBag,
     },
     {
       href: "/api-hub",
       label: "Tích hợp",
-      sub: "Tích hợp hệ thống",
       icon: Code2,
     },
   ];
@@ -44,27 +36,30 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Role / Mode Switcher */}
-        <nav className="flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/" ? pathname === "/" : pathname?.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-1 rounded-md px-1.5 py-2 sm:px-3 text-xs font-semibold transition ${
-                  active
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
-                }`}
-              >
-                <Icon className="hidden h-4 w-4 shrink-0 sm:block" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav aria-label="Điều hướng chính" className="flex items-center gap-1.5 sm:gap-2">
+          <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className={`flex items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold sm:px-3 ${
+            pathname === "/" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
+          }`}>
+            <Scale aria-hidden="true" className="hidden h-4 w-4 shrink-0 sm:block" />
+            Duyệt chiến dịch
+          </Link>
+          <details className="group relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 [&::-webkit-details-marker]:hidden">
+              Công cụ <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 group-open:rotate-180" />
+            </summary>
+            <ul className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-md">
+              {tools.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} aria-current={pathname?.startsWith(item.href) ? "page" : undefined}
+                    onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
+                    className="flex items-center gap-2 rounded-md px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-slate-100">
+                    <item.icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
         </nav>
 
       </div>

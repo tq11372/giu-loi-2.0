@@ -65,11 +65,29 @@ def test_gemini_flash_lite_and_groq_failover(monkeypatch: pytest.MonkeyPatch) ->
         lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
     )
     answer, name = client.generate_structured(Answer, "system", "test")
-    assert answer.ok and name == "groq:llama-3.3-70b-versatile"
+    assert answer.ok and name == "groq:openai/gpt-oss-120b"
     assert [r.url.path for r in requests] == [
-        "/v1beta/models/gemini-2.5-flash:generateContent",
-        "/v1beta/models/gemini-2.5-flash-lite:generateContent",
+        "/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "/v1beta/models/gemini-3.1-flash-lite:generateContent",
         "/openai/v1/chat/completions",
     ]
     assert "authorization" not in requests[0].headers
     assert "x-goog-api-key" not in requests[-1].headers
+
+
+def test_provider_reports_model_version_from_gemini_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Answer(BaseModel):
+        ok: bool
+
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={
+        "modelVersion": "gemini-3.5-flash-lite",
+        "candidates": [{"content": {"parts": [{"text": '{"ok":true}'}]}}],
+    }))
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=transport, **kwargs))
+    provider = providers.GeminiStructuredProvider(
+        api_key="test-key", model="gemini-2.5-flash", key_slot_label="k1",
+    )
+    client = providers.FailoverStructuredLLMClient([provider])
+    assert client.generate_structured(Answer, "system", "test")[1] == "gemini:gemini-3.5-flash-lite#k1"
+    assert client.generate_structured(Answer, "system", "test")[1] == "cache:gemini:gemini-3.5-flash-lite#k1"

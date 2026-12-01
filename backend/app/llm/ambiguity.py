@@ -16,7 +16,8 @@ import re
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.synthesizer import are_specs_distinguishable, compute_required_min_horizon
-from app.llm.segmenter import conflicting_customer_clause
+from app.llm.compiler import conflicting_reward_caps
+from app.llm.segmenter import conflicting_customer_clause, segment_vietnamese_clauses
 from app.schema.promo_ir import (
     AmountBasis,
     CampaignSpec,
@@ -83,7 +84,8 @@ def _format_witness_scenario_vi(witness: CounterexampleWitness) -> str:
 def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     """Scan `base_spec` and its `source_text` across the 8 Vietnamese ambiguity patterns.
 
-    Returns ONLY questions backed by a real Z3 payout divergence witness.
+    Semantic ambiguities require a payout witness. Direct source conflicts
+    require a human decision even if the two choices pay the same within K.
     """
     text = base_spec.source_text or ""
     if not text.strip():
@@ -101,6 +103,19 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             "CONFLICT_USER_ELIGIBILITY", "Khách cũ có được dùng không?", conflict.group(),
             new_only, "Không, chỉ áp dụng cho khách mới.",
             returning_allowed, "Có, khách đã mua cũng được dùng.",
+        ))
+    _, source_clauses = segment_vietnamese_clauses(text)
+    cap_amounts = conflicting_reward_caps(source_clauses)
+    if len(cap_amounts) == 2:
+        cap_a, cap_b = cap_amounts
+        spec_a = base_spec.model_copy(deep=True)
+        spec_b = base_spec.model_copy(deep=True)
+        spec_a.reward.per_tx_cap = cap_a
+        spec_b.reward.per_tx_cap = cap_b
+        candidates.append((
+            "CONFLICT_REWARD_CAP", "Mức trần hoàn hoặc giảm trên mỗi đơn là bao nhiêu?",
+            cap_amounts[cap_b].text, spec_a, f"Chốt trần {cap_a:,}đ/đơn.".replace(",", "."),
+            spec_b, f"Chốt trần {cap_b:,}đ/đơn.".replace(",", "."),
         ))
 
     # Pattern 1: "đơn đầu tiên từ/đạt X" without explicit failure-burn clarification
@@ -309,7 +324,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
         # MANDATORY Z3 MATHEMATICAL FILTER: prove Option A != Option B with sufficient horizon!
         req_k = max(3, min(6, compute_required_min_horizon(sp_a, sp_b)))
         witness = are_specs_distinguishable(sp_a, sp_b, max_horizon=req_k)
-        if witness is None and code != "CONFLICT_USER_ELIGIBILITY":
+        if witness is None and code not in ("CONFLICT_USER_ELIGIBILITY", "CONFLICT_REWARD_CAP"):
             continue
 
         # Locate best matching clause for yellow highlighting
@@ -333,8 +348,11 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
 
         payout_a = witness.promise_trace.total_final_reward if witness else None
         payout_b = witness.config_trace.total_final_reward if witness else None
-        scenario = (_format_witness_scenario_vi(witness) if witness else
-                    "Hai câu quy định khác nhau về quyền dùng mã của khách đã mua.")
+        scenario = (
+            _format_witness_scenario_vi(witness)
+            if witness
+            else "Hai mệnh đề quy định khác nhau. Người duyệt cần chốt cách áp dụng."
+        )
 
         questions.append(
             AmbiguityQuestion(
@@ -409,9 +427,19 @@ def apply_ambiguity_resolutions(
         elif "AMB_FIRST_ORDER_SCOPE" not in resolved_by_code:
             updated.eligibility.order_sequence_mode = sp_cancel.eligibility.order_sequence_mode
 
-    for code, (_, chosen_spec) in resolved_by_code.items():
+    for code, (choice, chosen_spec) in resolved_by_code.items():
         if code == "CONFLICT_USER_ELIGIBILITY":
             updated.eligibility.require_new_user = chosen_spec.eligibility.require_new_user
+            updated.source_conflict_resolutions["CONFLICT_USER_ELIGIBILITY"] = (
+                "A" if choice == "A" else "B"
+            )
+        elif code == "CONFLICT_REWARD_CAP":
+            updated.reward.per_tx_cap = chosen_spec.reward.per_tx_cap
+            updated.source_conflict_resolutions["CONFLICT_REWARD_CAP"] = "A" if choice == "A" else "B"
+            _, source_clauses = segment_vietnamese_clauses(updated.source_text or "")
+            resolved_clause_ids.update(
+                clause.clause_id for clause in conflicting_reward_caps(source_clauses).values()
+            )
         elif code == "AMB_THRESHOLD_BASIS_DISCOUNT":
             updated.eligibility.threshold_basis = chosen_spec.eligibility.threshold_basis
         elif code == "AMB_TIME_REFERENCE_FLASH_SALE":

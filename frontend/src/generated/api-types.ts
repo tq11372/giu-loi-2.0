@@ -73,6 +73,7 @@ export interface CampaignSpec {
   campaign_id?: string;
   campaign_name?: string;
   source_text?: string | null;
+  source_conflict_resolutions?: Record<string, "A" | "B">;
   eligibility?: EligibilityRule;
   reward?: RewardFormula;
   caps_and_lifecycle?: CapAndLifecyclePolicy;

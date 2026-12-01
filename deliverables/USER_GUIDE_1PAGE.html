@@ -1,15 +1,53 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>Giữ Lời 2.0 · Hướng dẫn duyệt chiến dịch</title><style>
-@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#e0e8e4;color:#17352d;font-family:"Segoe UI",Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{width:210mm;min-height:297mm;background:#fff;margin:0 auto;padding:17mm 16mm 13mm}.kicker,footer{display:flex;justify-content:space-between;gap:8mm;border-bottom:1px solid #b6c6bb;padding:0 0 3mm;color:#496b60;font-size:9pt;font-weight:650}h1{font-size:27pt;line-height:1.1;letter-spacing:-.035em;margin:7mm 0 3mm}p{font-size:11pt;line-height:1.43;margin:0}h2{font-size:14pt;margin:7mm 0 3mm}h3{font-size:11pt;margin:0 0 1mm}.access{margin-top:5mm;padding:3.7mm 5mm;background:#eaf3ed;border-left:3px solid #419674}.access p{font-size:10pt}.step{display:grid;grid-template-columns:8mm 1fr;gap:3mm;padding:2.8mm 0;border-top:1px solid #dce5df}.step b:first-child{color:#187052}.step p,.states p{font-size:10pt}.states{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3mm}.states article{padding:3mm;border-top:3px solid #23755b;background:#f3f7f4}.states article:nth-child(2){border-color:#b17821}.states article:nth-child(3){border-color:#a3464c}footer{border-bottom:none;border-top:1px solid #b6c6bb;margin-top:6mm;padding-top:3mm;font-size:8.6pt}code{font-family:Consolas,monospace;color:#214f3e}a{color:#155942}@media print{html,body{background:white}.sheet{margin:0}}
+<html lang="vi"><head><meta charset="utf-8"><title>Giữ Lời 2.0 · Hướng dẫn duyệt chiến dịch</title>
+<style>
+@page { size:A4; margin:0 }
+* { box-sizing:border-box }
+html,body { margin:0; background:#e0e8e4; color:#17352d; font-family:"Segoe UI",Arial,sans-serif }
+body { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+.sheet { width:210mm; min-height:297mm; background:#fff; margin:0 auto; padding:15mm 16mm 12mm }
+.kicker,footer { display:flex; justify-content:space-between; gap:6mm; color:#496b60; font-size:9pt; font-weight:650 }
+.kicker { border-bottom:1px solid #b6c6bb; padding-bottom:3mm }
+h1 { font-size:26pt; line-height:1.12; letter-spacing:-.035em; margin:6mm 0 3mm }
+p { font-size:11pt; line-height:1.4; margin:0 }
+h2 { font-size:14pt; margin:6mm 0 2.5mm }
+h3 { font-size:11pt; margin:0 0 1mm }
+a { color:#155942; text-underline-offset:2px }
+.access { display:grid; grid-template-columns:1fr 30mm; align-items:center; gap:5mm; margin-top:4.5mm; padding:3mm 4mm 3mm 5mm; background:#eaf3ed; border-left:3px solid #419674 }
+.access p,.step p,.states p { font-size:10pt }
+.access .url { font-size:13pt; font-weight:700; overflow-wrap:anywhere; margin:1mm 0 1.5mm }
+.qr { text-align:center; align-self:center; line-height:1.1; font-size:8pt }
+.qr img { display:block; width:26mm; height:26mm; margin:0 auto .6mm }
+.step { display:grid; grid-template-columns:8mm 1fr; gap:3mm; padding:2.3mm 0; border-top:1px solid #dce5df }
+.step > b { color:#197251; font-size:11pt }
+.states { display:grid; grid-template-columns:repeat(3,1fr); gap:3mm }
+.states article { padding:2.8mm; border-top:3px solid #23755b; background:#f3f7f4 }
+.states article:nth-child(2) { border-color:#b17821 }
+.states article:nth-child(3) { border-color:#a3464c }
+.states h3 { font-size:10pt }
+footer { border-top:1px solid #b6c6bb; margin-top:5mm; padding-top:2.5mm; font-size:8.6pt }
+@media print { html,body { background:white } .sheet { margin:0 } }
 </style></head><body><main class="sheet">
-<div class="kicker"><span>GIỮ LỜI 2.0</span><span>MoMo Tech Contest 2026 · vip5trebro</span></div><h1>Kiểm tra thể lệ trước khi phát hành</h1>
-<p>Dành cho Ops và QA. So sánh số tiền khách được hứa với số tiền cấu hình thực sự trả trên cùng một lịch sử giao dịch.</p>
-<div class="access"><h3>Trải nghiệm trực tiếp trên Web (Live)</h3><p>Mở <a href="https://giu-loi-web.onrender.com/">https://giu-loi-web.onrender.com/</a> (tài liệu OpenAPI: <a href="https://giu-loi-web.onrender.com/scalar">/scalar</a> · API sức khỏe: <a href="https://giu-loi-api.onrender.com/api/v1/health">/api/v1/health</a>). Do chạy gói Render Free, lần mở đầu sau khi ngủ có thể chờ ~50 giây. Hoặc chạy cục bộ bằng <code>docker compose up --build</code> tại <code>http://localhost:3000/</code>.</p></div>
+<div class="kicker"><span>GIỮ LỜI 2.0</span><span>MoMo Tech Contest 2026 · vip5trebro</span></div>
+<h1>Kiểm tra thể lệ trước khi phát hành</h1>
+<p>Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền.</p>
+<div class="access">
+  <div><h3>Mở Giữ Lời Studio</h3>
+    <p class="url"><a href="https://giu-loi-2-0.vercel.app/">https://giu-loi-2-0.vercel.app/</a></p>
+    <p>Dùng thử ngay, không cần đăng nhập. Chỉ sử dụng nội dung mẫu hoặc giả lập. Văn bản tự nhập có thể được gửi tới nhà cung cấp AI.</p>
+  </div>
+  <a class="qr" href="https://giu-loi-2-0.vercel.app/" aria-label="Mở Giữ Lời Studio bằng mã QR"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASgAAAEoAQAAAADDfFG0AAAB1ElEQVR4nO1Z0Y7CQAhkNvf/v8yFAbbq2YsvCo2gadqVRDKFYXaBygu2XnGS8UobJNIGibRB4h1I/NgFfq8C+8Ioze5ydbB/wEtI+jCsxOEiYLE6eP3BS0DMNFPMvnt18DqtWogwxXaJPvU6s6/zwgNM7//Hq9aj5hVq2cUUy9XG0a8ivOAP1huN58n8u0E2jn593At3+yGEqjjaZFVcq7MX4iNKkAwu1uLm/dbRf95LozMaZlaMtgbw3omsdfRF+h6GmImwVF0brb7RryIvFVUlwTPFBNkeQ+T3jv7zfA+mE+WEPVibPJi/cfSrxgtG9I6R16blW3bLwrga6wnsDAuInLwmv870hCi5CqQxE6xqt5FgXd/2KvICOZ56whsj1f1Rn72j/7ieUG6CnO5ddfE3LgxedxaHqWBLdOm1aZ5ZN/3xaX6BZ4WOlp9/xan08Ned5WG9JEKu6UPYa3M2WUX5JTebyESLz7E36hr9qp0PKR9iDxnDoqK41hXmQ2ZxjrOzbvrj+XwIR1n6ljsHRV3f9qr1UpNhvpkM4ort0iWiL5gPwfUXZcTtlPsS0ZfMhyTVmKvYqcd/50NyUNbeP46eOJ8PXa061niFDRJpg0TaNyDxC4ottGFMOgjrAAAAAElFTkSuQmCC" alt="QR mở Giữ Lời Studio">Quét để mở Studio</a>
+</div>
 <h2>Thử một ca trong hai phút</h2>
-<div class="step"><b>01</b><div><h3>Mở kịch bản S09</h3><p>Trang mở sẵn mẫu. Bấm <b>Xem 2 hóa đơn &amp; vá lỗi</b>. Hai giao dịch của một khách cho tổng tiền hoàn theo thể lệ 0đ và theo cấu hình 20.000đ. Giá trị đơn cụ thể có thể thay đổi giữa các lượt giải.</p></div></div>
-<div class="step"><b>02</b><div><h3>Lưu hóa đơn và đối chiếu bản vá</h3><p>Bấm <b>Lưu thành Bài Test Hồi Quy</b>. Kiểm tra trường cấu hình được đề xuất, bấm <b>Áp dụng Bản vá Cấu hình &amp; Chạy lại</b>, rồi <b>Kiểm tra trước khi phát hành</b>. Xem số ca hồi quy đã đạt.</p></div></div>
-<div class="step"><b>03</b><div><h3>Đổi lời hứa từ 20.000đ thành 80.000đ</h3><p>Kết quả cũ được gỡ. Chọn <b>Tìm giao dịch lệch tiền</b>, chốt cơ sở tính ngưỡng nếu được hỏi, chạy lại và kiểm tra cổng phát hành. Cấu hình vẫn trả 20.000đ phải bị chặn.</p></div></div>
-<div class="step"><b>04</b><div><h3>Thử ngôn ngữ viết tắt</h3><p>Bấm <b>Thử câu gõ nhanh không dấu (AI Live)</b>. Đọc tên nguồn thực tế và thời gian trả lời. So sánh ngưỡng 145.000đ, giảm 12%, trần 22.000đ và giới hạn một lượt mỗi khách.</p></div></div>
+<div class="step"><b>01</b><div><h3>Mở hai hóa đơn S09</h3><p>Trang mở sẵn ca S09. Bấm <b>Xem 2 hóa đơn &amp; vá lỗi</b>. Thể lệ trả 0đ, cấu hình trả 20.000đ. Giá trị đơn cụ thể có thể đổi theo lượt giải.</p></div></div>
+<div class="step"><b>02</b><div><h3>Lưu hóa đơn và áp dụng bản vá</h3><p>Lưu làm bài hồi quy. Kiểm tra thay đổi, áp dụng bản vá cấu hình rồi <b>Kiểm tra trước khi phát hành</b>. Xem số ca hồi quy đạt.</p></div></div>
+<div class="step"><b>03</b><div><h3>Đổi mức hoàn thành 80.000đ</h3><p>Đổi 20.000đ trong thể lệ thành 80.000đ. Nhìn kết quả cũ được gỡ, tìm giao dịch lệch tiền, chốt câu hỏi nếu có rồi kiểm tra lại cổng.</p></div></div>
+<div class="step"><b>04</b><div><h3>Thử một câu không dấu</h3><p>Bấm <b>Thử câu gõ nhanh không dấu (AI Live)</b>. Xem nguồn phản hồi và thời gian đo, rồi so ngưỡng 145.000đ, giảm 12%, trần 22.000đ, một lượt mỗi khách.</p></div></div>
 <h2>Đọc quyết định</h2>
-<div class="states"><article><h3>PASS</h3><p>Khớp trong phạm vi lịch sử đã kiểm tra. Các ca hồi quy đã lưu đều đạt.</p></article><article><h3>REVIEW_REQUIRED</h3><p>Cần người duyệt chốt cách hiểu, xem điều kiện ngoài mô hình hoặc bổ sung phạm vi kiểm tra.</p></article><article><h3>BLOCK_RELEASE</h3><p>Số tiền bị lệch hoặc ca hồi quy trượt. Mở hóa đơn và sửa trước khi phát hành.</p></article></div>
-<footer><span>Live Demo: https://giu-loi-web.onrender.com/ · Backend: https://giu-loi-api.onrender.com/</span><span>Đội TD26-532S6S</span></footer></main></body></html>
+<div class="states">
+  <article><h3>PASS</h3><p>Khớp trong phạm vi đã kiểm tra và đạt các bài hồi quy đã lưu.</p></article>
+  <article><h3>REVIEW_REQUIRED</h3><p>Cần chốt cách hiểu, bổ sung phạm vi hoặc kiểm tra nguồn phản hồi.</p></article>
+  <article><h3>BLOCK_RELEASE</h3><p>Đã tìm thấy lệch tiền hoặc trượt bài hồi quy. Sửa rồi kiểm tra lại.</p></article>
+</div>
+<footer><span>Đội TD26-532S6S · <a href="https://giu-loi-api.onrender.com/api/v1/health">Kiểm tra kết nối API</a></span><span>Hướng dẫn dùng thử · 1 / 1</span></footer>
+</main></body></html>
