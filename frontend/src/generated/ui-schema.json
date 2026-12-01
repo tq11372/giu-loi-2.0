@@ -684,6 +684,24 @@
       "description": "Nguyên văn thể lệ tiếng Việt (nếu biên dịch từ ngôn ngữ tự nhiên).",
       "title": "Source Text"
     },
+    "source_conflict_resolutions": {
+      "additionalProperties": {
+        "enum": [
+          "A",
+          "B"
+        ],
+        "type": "string"
+      },
+      "description": "Lựa chọn đã chốt của người duyệt cho mâu thuẫn trong nguyên văn.",
+      "propertyNames": {
+        "enum": [
+          "CONFLICT_USER_ELIGIBILITY",
+          "CONFLICT_REWARD_CAP"
+        ]
+      },
+      "title": "Source Conflict Resolutions",
+      "type": "object"
+    },
     "eligibility": {
       "$ref": "#/$defs/EligibilityRule"
     },

@@ -83,7 +83,11 @@ from app.engine.stacking_verifier import (
 from app.engine.synthesizer import verify_equivalence
 from app.llm.ambiguity import apply_ambiguity_resolutions, detect_ambiguities
 from app.llm.backtranslator import build_roundtrip_backtranslation, render_plain_vi_bullets
-from app.llm.compiler import VietnamesePromoCompiler, compile_deterministic_vi
+from app.llm.compiler import (
+    VietnamesePromoCompiler,
+    compile_deterministic_vi,
+    has_unresolved_source_conflict,
+)
 from app.llm.legacy_adapter import (
     LegacyConfigImportResult,
     LegacyConfigSample,
@@ -94,6 +98,7 @@ from app.llm.orphan_checker import OrphanFinding, check_bidirectional_orphans
 from app.llm.patcher import DualPatchProposal, generate_verified_dual_patch
 from app.llm.persistent_compiler import PersistentPromoCompiler
 from app.llm.providers import LLMProviderError
+from app.llm.segmenter import recheck_source_scope
 from app.llm.vision_banner import (
     ThreeWayBannerVerifyResponse,
     extract_banner_from_image,
@@ -351,7 +356,7 @@ def create_app(
                 and promise_spec.source_text is not None
                 and compute_text_revision_hash(promise_spec.source_text) == txt_hash
             ):
-                return promise_spec, "resolved-spec", txt_hash
+                return recheck_source_scope(promise_spec), "resolved-spec", txt_hash
             compiled, eng = promo_compiler.compile(
                 raw_text=promise_text_vi,
                 campaign_id=campaign_id,
@@ -361,7 +366,7 @@ def create_app(
 
         if promise_spec is not None:
             return (
-                promise_spec,
+                recheck_source_scope(promise_spec),
                 "provided-spec",
                 compute_text_revision_hash(promise_spec.source_text),
             )
@@ -429,9 +434,15 @@ def create_app(
             )
 
         orphans = check_bidirectional_orphans(p_spec, req.config_spec)
-        has_open_clauses = p_spec.compilation_degraded or req.config_spec.compilation_degraded or bool(p_spec.unmodeled_clauses) or any(
-            cl.tier in (CoverageTier.UNMODELED, CoverageTier.AMBIGUOUS)
-            for cl in p_spec.clause_coverage
+        has_open_clauses = (
+            p_spec.compilation_degraded
+            or req.config_spec.compilation_degraded
+            or has_unresolved_source_conflict(p_spec)
+            or bool(p_spec.unmodeled_clauses)
+            or any(
+                cl.tier in (CoverageTier.UNMODELED, CoverageTier.AMBIGUOUS)
+                for cl in p_spec.clause_coverage
+            )
         )
 
         reg_rows = list(
@@ -660,7 +671,9 @@ def create_app(
         has_unmodeled = bool(p_spec.unmodeled_clauses) or any(
             cl.tier == CoverageTier.UNMODELED for cl in p_spec.clause_coverage
         )
-        has_ambiguous = any(cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage)
+        has_ambiguous = has_unresolved_source_conflict(p_spec) or any(
+            cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage
+        )
 
         gate: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
         if p_spec.compilation_degraded or req.candidate_config_spec.compilation_degraded:
@@ -738,7 +751,7 @@ def create_app(
 
     def _handle_shopper(req: ShopperCheckRequest) -> ShopperApiResponse:
         if req.campaign_spec is not None:
-            spec = req.campaign_spec
+            spec = recheck_source_scope(req.campaign_spec)
             engine = "provided-spec"
         elif req.promise_text_vi is not None and req.promise_text_vi.strip():
             spec, engine = promo_compiler.compile(
@@ -786,7 +799,7 @@ def create_app(
     def shopper_split_optimize_endpoint(
         req: MultiVoucherSplitRequest,
     ) -> MultiVoucherSplitResult:
-        specs: list[CampaignSpec] = list(req.voucher_specs)
+        specs = [recheck_source_scope(spec) for spec in req.voucher_specs]
         for idx, txt in enumerate(req.voucher_texts_vi, start=1):
             if txt.strip():
                 compiled_v, _ = promo_compiler.compile(
@@ -801,14 +814,17 @@ def create_app(
                 status_code=422,
                 detail="Cần cung cấp ít nhất 1 voucher trong `voucher_specs` hoặc `voucher_texts_vi`.",
             )
-        return optimize_multi_voucher_order_split(
-            items=req.items,
-            vouchers=specs[:6],
-            customer=req.customer,
-            shipping_fee_per_order_vnd=req.shipping_fee_per_order_vnd,
-            checkout_minute=req.checkout_minute,
-            allowed_user_sources=req.allowed_user_sources,
-        )
+        try:
+            return optimize_multi_voucher_order_split(
+                items=req.items,
+                vouchers=specs[:6],
+                customer=req.customer,
+                shipping_fee_per_order_vnd=req.shipping_fee_per_order_vnd,
+                checkout_minute=req.checkout_minute,
+                allowed_user_sources=req.allowed_user_sources,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get(
         "/api/v1/adapters/legacy-samples",

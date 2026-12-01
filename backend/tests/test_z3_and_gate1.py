@@ -10,7 +10,7 @@ Includes:
 from __future__ import annotations
 
 import z3
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from app.db.seed_scenarios import build_golden_seed_scenarios
@@ -80,21 +80,18 @@ def valid_tx_history_st(draw: st.DrawFn) -> list[TxEvent]:
         ship = draw(st.sampled_from([0, 15_000, 30_000]))
         status = draw(st.sampled_from(list(TxStatus)))
 
-        if status == TxStatus.CANCELLED:
-            lag = 0
-            refund = 0
-            ref_lag = 0
-        elif status == TxStatus.SUCCESS:
-            lag = draw(st.sampled_from([0, 2, 15, 65]))
+        # Adjacent creation times can be identical or close enough for payment overtaking.
+        lag = 0 if status == TxStatus.CANCELLED else draw(
+            st.one_of(st.sampled_from([0, 2, 15, 90, 180]), st.integers(0, 180))
+        )
+        if status in (TxStatus.CANCELLED, TxStatus.SUCCESS):
             refund = 0
             ref_lag = 0
         elif status == TxStatus.REFUNDED_FULL:
-            lag = draw(st.sampled_from([0, 5]))
             refund = net_merch
             ref_lag = draw(st.sampled_from([0, 15, 120, 1440]))
         else:
             # REFUNDED_PARTIAL requires net_merch >= 2 (guaranteed since gross - disc >= 1000)
-            lag = draw(st.sampled_from([0, 10]))
             refund = draw(st.integers(min_value=1, max_value=net_merch - 1))
             ref_lag = draw(st.sampled_from([0, 30, 360]))
 
@@ -209,6 +206,18 @@ def campaign_spec_st(draw: st.DrawFn) -> CampaignSpec:
     spec=campaign_spec_st(),
     customer=customer_st,
     history=valid_tx_history_st(),
+)
+@example(
+    spec=CampaignSpec(
+        eligibility=EligibilityRule(
+            order_sequence_mode=OrderSequenceMode.FIRST_SUCCESSFUL_TX, min_amount=100_000,
+        ),
+    ),
+    customer=CustomerProfile(),
+    history=[
+        TxEvent(tx_index=1, created_minute=600, payment_lag_minutes=90, gross_amount=250_000),
+        TxEvent(tx_index=2, created_minute=620, gross_amount=120_000),
+    ],
 )
 def test_hypothesis_1050_isomorphism_z3_matches_python_oracle_exact_vnd(
     spec: CampaignSpec,

@@ -28,6 +28,7 @@ import { CampaignProof } from "@/components/studio/CampaignProof";
 import { CompilerComparison, type CompileMeasurement } from "@/components/studio/CompilerComparison";
 
 const SAMPLE_TEXT = "don tu 145k giam 12%, max 22k, moi kh 1 lan thoi nha";
+const PRODUCT_PROMISE = "Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền.";
 
 export default function OpsStudioPage() {
   const [scenarios, setScenarios] = useState<GoldenSeedScenario[]>([]);
@@ -69,6 +70,7 @@ export default function OpsStudioPage() {
   const [ciGateResult, setCiGateResult] = useState<CiGateResponse | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isResolving, setIsResolving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -85,6 +87,7 @@ export default function OpsStudioPage() {
   const invalidate = () => {
     ++requestSeqRef.current;
     setIsAnalyzing(false);
+    setIsResolving(false);
     setIsVerifying(false);
     setVerifyResult(null);
     setCiGateResult(null);
@@ -110,12 +113,12 @@ export default function OpsStudioPage() {
     return parsed;
   };
 
-  const loadRegression = useCallback(async (cid: string) => {
+  const loadRegression = useCallback(async (cid: string, seq = requestSeqRef.current) => {
     try {
       const suite = await api.getRegressionSuite(cid);
-      setRegressionSuite(suite);
+      if (seq === requestSeqRef.current) setRegressionSuite(suite);
     } catch {
-      setRegressionSuite(null);
+      if (seq === requestSeqRef.current) setRegressionSuite(null);
     }
   }, []);
 
@@ -126,8 +129,10 @@ export default function OpsStudioPage() {
       setCiGateResult(null);
       setHasUnsavedEdits(false);
       setVerifyResult(null);
+      setRegressionSuite(null);
       setMeasurement(null);
       setBypassAmbiguityWarning(false);
+      setIsResolving(false);
       setActiveScenarioId(sc.scenario_id);
       const cid = sc.scenario_id.toLowerCase();
       setCampaignId(cid);
@@ -142,29 +147,30 @@ export default function OpsStudioPage() {
       try {
         // Use deterministic grammar (`prefer_llm: false`) for curated presets so browsing presets
         // NEVER wastes live Gemini/OpenAI quota!
-        const parsed = await api.parseAndCheckAmbiguity({
-          promise_text_vi: sc.promise_text_vi,
-          config_spec: sc.config_spec,
-          campaign_id: cid,
-          prefer_llm: false,
-        });
+        const [parsed, ver] = await Promise.all([
+          api.parseAndCheckAmbiguity({
+            promise_text_vi: sc.promise_text_vi,
+            config_spec: sc.config_spec,
+            campaign_id: cid,
+            prefer_llm: false,
+          }),
+          api.verifyEquivalence({
+            promise_spec: sc.promise_spec,
+            config_spec: sc.config_spec,
+            campaign_id: cid,
+            max_horizon: maxHorizon,
+            allow_interleaved_refunds: allowInterleavedRefunds,
+            prefer_llm: false,
+            input_source_mode: "PRESET_CURATED_IR",
+          }),
+        ]);
         if (seq !== requestSeqRef.current) return;
         setCompiledPromiseSpec(sc.promise_spec);
         setCompilerEngine("preset-curated-ir");
         setClauseCoverage(parsed.clause_coverage);
         setAmbiguityQuestions([]);
-
-        const ver = await api.verifyEquivalence({
-          promise_spec: sc.promise_spec,
-          config_spec: sc.config_spec,
-          campaign_id: cid,
-          max_horizon: maxHorizon,
-          prefer_llm: false,
-          input_source_mode: "PRESET_CURATED_IR",
-        });
-        if (seq !== requestSeqRef.current) return;
         setVerifyResult(ver);
-        await loadRegression(cid);
+        await loadRegression(cid, seq);
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
         setErrorMsg(
@@ -179,7 +185,7 @@ export default function OpsStudioPage() {
         }
       }
     },
-    [loadRegression, maxHorizon],
+    [allowInterleavedRefunds, loadRegression, maxHorizon],
   );
 
   useEffect(() => {
@@ -197,7 +203,7 @@ export default function OpsStudioPage() {
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : "Chưa kết nối được FastAPI Backend tại cổng 8000.",
+            : "Chưa kết nối được dịch vụ kiểm chứng.",
         );
       }).finally(() => setLoadingPresets(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,6 +220,7 @@ export default function OpsStudioPage() {
     setHasUnsavedEdits(false);
     setBypassAmbiguityWarning(false);
     setInputSourceMode("LIVE_TEXT_COMPILER");
+    setIsResolving(false);
     setIsVerifying(false);
     setIsAnalyzing(true);
     try {
@@ -234,12 +241,12 @@ export default function OpsStudioPage() {
     ambiguityId: string,
     choice: "A" | "B",
   ) => {
+    if (!compiledPromiseSpec || isResolving) return;
     const seq = ++requestSeqRef.current;
     const nextRes = { ...selectedResolutions, [ambiguityId]: choice };
-    setSelectedResolutions(nextRes);
     setCiGateResult(null);
     setVerifyResult(null);
-    if (!compiledPromiseSpec) return;
+    setIsResolving(true);
 
     try {
       const res = await api.resolveAmbiguity({
@@ -248,6 +255,7 @@ export default function OpsStudioPage() {
         resolutions: nextRes,
       });
       if (seq !== requestSeqRef.current) return;
+      setSelectedResolutions(nextRes);
       setCompiledPromiseSpec(res.resolved_promise_spec);
       if (res.resolved_promise_spec.clause_coverage) {
         setClauseCoverage(res.resolved_promise_spec.clause_coverage);
@@ -257,12 +265,17 @@ export default function OpsStudioPage() {
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi cập nhật lựa chọn làm rõ.",
       );
+    } finally {
+      if (seq === requestSeqRef.current) setIsResolving(false);
     }
   };
 
   const unresolvedCount = ambiguityQuestions.filter(
     (q) => !selectedResolutions[q.ambiguity_id],
   ).length;
+  const showSignaturePreview = !verifyResult && !errorMsg && !hasUnsavedEdits &&
+    inputSourceMode === "PRESET_CURATED_IR" &&
+    (loadingPresets || (isAnalyzing && isVerifying && activeScenarioId.startsWith("S09_")));
 
   const handleRunVerification = async (
     overridePromise?: CampaignSpec,
@@ -270,6 +283,7 @@ export default function OpsStudioPage() {
     overrideText?: string,
     overrideMode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER",
   ) => {
+    if (isResolving) return;
     const seq = ++requestSeqRef.current;
     setErrorMsg(null);
     setCiGateResult(null);
@@ -308,7 +322,7 @@ export default function OpsStudioPage() {
       });
       if (seq !== requestSeqRef.current) return;
       setVerifyResult(ver);
-      await loadRegression(campaignId);
+      await loadRegression(campaignId, seq);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setErrorMsg(
@@ -361,8 +375,10 @@ export default function OpsStudioPage() {
     <div className="mx-auto max-w-[1280px] space-y-4 px-3 py-3 sm:px-6 sm:py-5">
       <CampaignProof
         result={verifyResult}
-        loading={loadingPresets || isAnalyzing || isVerifying}
-        message={errorMsg ?? (unresolvedCount ? "Hãy chốt các điều kiện còn mơ hồ trước khi đối chiếu." : "Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền.")}
+        preview={showSignaturePreview}
+        loading={(loadingPresets && inputSourceMode === "PRESET_CURATED_IR") || isAnalyzing || isVerifying}
+        message={unresolvedCount ? "Hãy chốt các điều kiện còn mơ hồ trước khi đối chiếu." : PRODUCT_PROMISE}
+        productPromise={PRODUCT_PROMISE}
         onTryText={() => openText(SAMPLE_TEXT, true)}
       />
       <section aria-label="Chọn thể lệ" className="flex flex-wrap items-center gap-2">
@@ -393,12 +409,13 @@ export default function OpsStudioPage() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             <span>
-              Văn bản Thể lệ hoặc Cấu hình vừa thay đổi — Kết quả & trạng thái Cổng CI cũ đã được hủy để tránh duyệt nhầm phiên bản cũ!
+              Đầu vào vừa thay đổi. Hãy đối chiếu phiên bản mới trước khi phát hành.
             </span>
           </div>
           <button
             type="button"
             onClick={() => void handleRunVerification()}
+            disabled={isResolving}
             className="rounded-lg bg-amber-600 px-3 py-1 text-white hover:bg-amber-700"
           >
             Kiểm chứng phiên bản mới ngay
@@ -428,6 +445,7 @@ export default function OpsStudioPage() {
           ambiguityQuestions={ambiguityQuestions}
           selectedResolutions={selectedResolutions}
           onSelectResolution={(id, ch) => void handleSelectResolution(id, ch)}
+          isResolving={isResolving}
           onAnalyzeText={() => void handleAnalyzeText()}
           isAnalyzing={isAnalyzing}
           compilerEngine={
@@ -479,9 +497,9 @@ export default function OpsStudioPage() {
             <select
               value={maxHorizon}
               onChange={(e) => {
+                invalidate();
                 setMaxHorizon(Number(e.target.value));
-                setVerifyResult(null);
-                setCiGateResult(null);
+                setHasUnsavedEdits(true);
               }}
               className="rounded bg-slate-900 px-2 py-0.5 font-mono font-bold text-emerald-400"
             >
@@ -501,9 +519,9 @@ export default function OpsStudioPage() {
               type="checkbox"
               checked={allowInterleavedRefunds}
               onChange={(e) => {
+                invalidate();
                 setAllowInterleavedRefunds(e.target.checked);
-                setVerifyResult(null);
-                setCiGateResult(null);
+                setHasUnsavedEdits(true);
               }}
             />
             <span>Hoàn tiền xen kẽ</span>
@@ -515,6 +533,8 @@ export default function OpsStudioPage() {
             onClick={() => void handleRunVerification()}
             disabled={
               isVerifying ||
+              isAnalyzing ||
+              isResolving ||
               promiseText.trim().length < 5 ||
               (unresolvedCount > 0 && !bypassAmbiguityWarning)
             }
@@ -529,6 +549,11 @@ export default function OpsStudioPage() {
       </div>
 
       {/* Verification Output, Receipt Counterexample, Auto-Patch & Regression */}
+      {showSignaturePreview && (
+        <div id="hoa-don" className="scroll-mt-16 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700" role="status">
+          Đang lấy hóa đơn và bản vá từ máy chủ…
+        </div>
+      )}
       {verifyResult && (
         <div id="hoa-don" className="scroll-mt-16"><VerificationResultsPanel
           result={verifyResult}
@@ -546,6 +571,12 @@ export default function OpsStudioPage() {
             setPromiseText(rewrittenText);
             setInputSourceMode("LIVE_TEXT_COMPILER");
             setCompiledPromiseSpec(null);
+            setMeasurement(null);
+            setCompilerEngine("");
+            setClauseCoverage([]);
+            setAmbiguityQuestions([]);
+            setSelectedResolutions({});
+            setBypassAmbiguityWarning(false);
             void handleRunVerification(
               undefined,
               configSpec,
@@ -559,6 +590,7 @@ export default function OpsStudioPage() {
             title: string,
           ) => {
             try {
+              const seq = requestSeqRef.current;
               await api.addRegressionCase(campaignId, {
                 title,
                 source_direction: w.direction,
@@ -566,7 +598,7 @@ export default function OpsStudioPage() {
                 transactions: w.transactions,
                 expected_final_reward_vnd: w.promise_trace.total_final_reward,
               });
-              await loadRegression(campaignId);
+              await loadRegression(campaignId, seq);
             } catch (err) {
               setErrorMsg(
                 err instanceof Error ? err.message : "Lỗi lưu bài test hồi quy.",
@@ -574,8 +606,9 @@ export default function OpsStudioPage() {
             }
           }}
           onDeleteRegressionCase={async (testId: string) => {
+            const seq = requestSeqRef.current;
             await api.deleteRegressionCase(campaignId, testId);
-            await loadRegression(campaignId);
+            await loadRegression(campaignId, seq);
           }}
           onRunCiGate={async (ackUnmodeled: boolean, reviewerId?: string) => {
             const seq = requestSeqRef.current;

@@ -40,6 +40,8 @@ def compute_spec_revision_hash(spec: CampaignSpec) -> str:
         "unmodeled_clauses": spec.unmodeled_clauses,
         "compilation_degraded": spec.compilation_degraded,
     }
+    if spec.source_conflict_resolutions:
+        payload["source_conflict_resolutions"] = spec.source_conflict_resolutions
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 

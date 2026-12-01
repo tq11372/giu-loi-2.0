@@ -599,6 +599,12 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
             )
             break
 
+    if not any(
+        field.target_promo_ir_path.startswith(("eligibility.", "reward.", "caps_and_lifecycle."))
+        for field in audits
+    ):
+        raise ValueError("Không tìm thấy quy tắc trả thưởng hoặc điều kiện có thể ánh xạ.")
+
     cp.quota_consumption_mode = QuotaConsumptionMode.CONSUME_ON_PAID_NO_RESTORE
     spec = CampaignSpec(
         campaign_id=camp_id,

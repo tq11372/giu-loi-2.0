@@ -16,11 +16,16 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm.providers import FailoverStructuredLLMClient, LLMProviderError
-from app.llm.segmenter import conflicting_customer_clause, segment_vietnamese_clauses
+from app.llm.segmenter import (
+    conflicting_customer_clause,
+    has_external_quota,
+    segment_vietnamese_clauses,
+)
 from app.schema.promo_ir import (
     ALL_CATEGORIES,
     ALL_PAYMENT_SOURCES,
@@ -53,38 +58,45 @@ _SHORTHAND_TR_RE = re.compile(r"(\d+)\s*tr(?:iệu)?\s*(\d+)", re.IGNORECASE)
 _TRIEU_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)(?!\w)", re.IGNORECASE)
 _NGHIN_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:k|nghìn|ngàn)(?!\w)", re.IGNORECASE)
 _DONG_DOT_RE = re.compile(
-    r"(\d{1,3}(?:\.\d{3})+|\d{4,})\s*(?:đồng|vnđ|vnd|đ)?(?!\w)", re.IGNORECASE
+    r"(\d{1,3}(?:\.\d{3})+|\d{4,}|\d{1,3}(?=\s*(?:đồng|vnđ|vnd|đ|d)\b))"
+    r"\s*(?:đồng|vnđ|vnd|đ|d)?(?!\w)",
+    re.IGNORECASE,
 )
 _PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _REWARD_PCT_RE = re.compile(
-    r"(?:hoàn|tặng|giảm|ưu\s+đãi|chiết\s+khấu|cashback)"
+    r"(?:hoàn|tặng|giảm|bớt|ưu\s+đãi|chiết\s+khấu|cashback)"
     r"(?:\s+(?:ngay|tiền|thêm|trực\s+tiếp))?\s+(\d+(?:[.,]\d+)?)\s*%",
     re.IGNORECASE,
 )
 
-_MONEY_CAPTURE = (
-    r"(\d+\s*tr(?:iệu)?\s*\d+"
-    r"|\d{1,3}(?:\.\d{3})+\s*(?:đồng|vnđ|vnd|đ)?"
-    r"|\d+(?:[.,]\d+)?\s*(?:triệu|tr|k|nghìn|ngàn|đồng|vnđ|vnd|đ))"
+_MARKED_MONEY = (
+    r"\d+\s*tr(?:iệu)?\s*\d+"
+    r"|\d{1,3}(?:\.\d{3})+\s*(?:đồng|vnđ|vnd|đ|d)?"
+    r"|\d+(?:[.,]\d+)?\s*(?:triệu|tr|k|nghìn|ngàn|đồng|vnđ|vnd|đ|d)"
+)
+_MONEY_END = r"(?!\w|[.,]\d|\s*[:%])"
+_MONEY_CAPTURE = rf"({_MARKED_MONEY}|\d{{4,}}){_MONEY_END}"
+_REWARD_FIXED_RE = re.compile(
+    rf"(?:hoàn|tặng|giảm|bớt)(?:\s+ngay|\s+tiền)?\s+{_MONEY_CAPTURE}", re.I
 )
 
 
 def parse_vnd_amount(fragment: str) -> int | None:
     """Parse a Vietnamese currency expression into exact integer VND."""
     s = fragment.strip()
-    m_tr_split = _SHORTHAND_TR_RE.search(s)
+    m_tr_split = _SHORTHAND_TR_RE.fullmatch(s)
     if m_tr_split:
         millions = int(m_tr_split.group(1))
         tail = m_tr_split.group(2)
         frac = int(tail.ljust(6, "0")[:6])
         return millions * 1_000_000 + frac
 
-    m_tr = _TRIEU_RE.search(s)
+    m_tr = _TRIEU_RE.fullmatch(s)
     if m_tr:
         val = float(m_tr.group(1).replace(",", "."))
         return int(round(val * 1_000_000))
 
-    m_k = _NGHIN_RE.search(s)
+    m_k = _NGHIN_RE.fullmatch(s)
     if m_k:
         # Handle `200.000k` vs `200k` vs `12,5k`
         raw_num = m_k.group(1)
@@ -93,7 +105,7 @@ def parse_vnd_amount(fragment: str) -> int | None:
         val = float(raw_num.replace(",", "."))
         return int(round(val * 1_000))
 
-    m_dong = _DONG_DOT_RE.search(s)
+    m_dong = _DONG_DOT_RE.fullmatch(s)
     if m_dong:
         return int(m_dong.group(1).replace(".", "").replace(",", ""))
 
@@ -102,13 +114,7 @@ def parse_vnd_amount(fragment: str) -> int | None:
 
 def extract_all_vnd_amounts(text: str) -> list[int]:
     """Extract all currency amounts appearing in `text` in left-to-right order."""
-    token_re = re.compile(
-        r"\d+\s*tr(?:iệu)?\s*\d+"
-        r"|\d+(?:[.,]\d+)?\s*(?:triệu|tr|k|nghìn|ngàn)\b"
-        r"|\d{1,3}(?:\.\d{3})+\s*(?:đ|đồng|vnd|vnđ)?"
-        r"|\d{4,}\s*(?:đ|đồng|vnd|vnđ)\b",
-        re.IGNORECASE,
-    )
+    token_re = re.compile(rf"(?<![\w.,])(?:{_MARKED_MONEY}){_MONEY_END}", re.I)
     results: list[int] = []
     for m in token_re.finditer(text):
         raw = m.group(0)
@@ -125,7 +131,7 @@ def extract_all_vnd_amounts(text: str) -> list[int]:
 _CATEGORY_KEYWORDS: tuple[tuple[TxCategory, tuple[str, ...]], ...] = (
     (TxCategory.BILL_ELECTRIC, ("hóa đơn điện", "tiền điện", "điện, nước", "điện nước", "điện,")),
     (TxCategory.BILL_WATER, ("hóa đơn nước", "tiền nước", "điện, nước", "điện nước", "cấp nước")),
-    (TxCategory.TELECOM_TOPUP, ("viễn thông", "thẻ cào", "nạp điện thoại", "data 3g", "4g")),
+    (TxCategory.TELECOM_TOPUP, ("viễn thông", "thẻ cào", "nạp điện thoại", "nạp data", "data 3g", "4g")),
     (TxCategory.P2P_TRANSFER, ("chuyển tiền", "chuyển khoản", "p2p")),
     (TxCategory.SUPERMARKET, ("siêu thị", "bách hóa", "cửa hàng tiện lợi")),
     (TxCategory.FNB, ("ẩm thực", "ăn uống", "nhà hàng", "cà phê", "trà sữa", "f&b")),
@@ -188,7 +194,7 @@ Quy tắc bắt buộc:
    - `FIRST_ATTEMPTED_TX`: Đơn khởi tạo đầu tiên kể cả đơn hủy.
    - `GTE` ("từ X", "đạt X", "từ X trở lên") vs `GT` ("trên X", "lớn hơn X", "vượt X").
    - `GROSS` ("tổng tiền hàng gốc / trước khi trừ mã giảm") vs `NET_EXCL_SHIPPING` ("thực trả / sau giảm giá").
-5. Nếu mệnh đề chứa điều kiện ngoài 12 chiều PromoIR (giới hạn địa lý, đầu BIN ngân hàng cụ thể, số lượng sản phẩm tối thiểu, sinh nhật/tuổi, voucher cho đơn sau, top N suất toàn cục, ngoại lệ chồng chéo, loại trừ riêng khách mới), PHẢI ghi `clause_id` đó vào `unmodeled_clause_ids` (tuyệt đối không tô Xanh giả)."""
+5. Ghi `clause_id` vào `unmodeled_clause_ids` nếu bất kỳ điều kiện nào trong mệnh đề cần dữ kiện ngoài PromoIR. Kiểm tra cả điều kiện đi kèm công thức tiền. Các ví dụ gồm hạn mức theo chi nhánh hoặc kỳ, lần đầu dùng một sản phẩm cụ thể, dòng thẻ hoặc ngân hàng phát hành, danh sách nhận tin, trùng số điện thoại, phát phiếu cho giao dịch sau và kênh thanh toán cụ thể. Vẫn trích công thức tiền được mô hình hóa để đối chiếu."""
 
 
 def _is_negated_before(text_lower: str, match_start: int) -> bool:
@@ -227,10 +233,68 @@ _SHORTHAND_WORD = re.compile(r"\b(?:" + "|".join(_SHORTHAND) + r")\b", re.I)
 _NON_REWARD_PERCENT = re.compile(
     r"(?:thuế(?:\s+vat)?|vat|thu hồi|hoàn trả|trả lại)\s+\d+(?:[.,]\d+)?\s*%", re.I
 )
+_TIER_COUNTS = {"hai": 2, "ba": 3, "bốn": 4, "năm": 5, "sáu": 6, "bảy": 7, "tám": 8, "chín": 9, "mười": 10}
+_TIER_LIST = re.compile(r"\b(?:(\d{1,2}|" + "|".join(_TIER_COUNTS) + r")\s+)?bậc\s*:", re.I)
+_PER_ORDER_CAP = re.compile(
+    rf"\b(?:tối\s+đa|cao\s+nhất|trần|không\s+quá|max)\s+{_MONEY_CAPTURE}(?!\w)",
+    re.I,
+)
+_REWARD_CONTEXT = re.compile(r"\b(?:hoàn|giảm|tặng|bớt|ưu đãi|chiết khấu)\b", re.I)
+_TOTAL_CAP_CONTEXT = re.compile(
+    r"\b(?:tổng(?:\s+tiền)?|cộng\s+dồn|ngân\s+sách|tích\s+lũy)\b", re.I
+)
+_NON_ORDER_CAP_SCOPE = re.compile(
+    r"^\s*(?:/\s*|(?:(?:cho|trên|trong|mỗi)\s+)+)"
+    r"(?:toàn\s+)?(?:khách(?:\s+hàng)?|ngày|tuần|tháng|chiến\s+dịch|chương\s+trình)\b",
+    re.I,
+)
 
 
 def _reading_text(text: str) -> str:
     return _SHORTHAND_WORD.sub(lambda m: _SHORTHAND[m.group().lower()], text)
+
+
+def conflicting_reward_caps(
+    clauses: list[ClauseCoverageItem],
+) -> dict[int, ClauseCoverageItem]:
+    """Find different per-order caps stated for the same reward, in source order."""
+    amounts: dict[int, ClauseCoverageItem] = {}
+    thresholds: set[int] = set()
+    for clause in clauses:
+        text = _reading_text(clause.text)
+        if _TIER_LIST.search(text):
+            return {}
+        for match in _PER_ORDER_CAP.finditer(text):
+            prefix = text[:match.start()]
+            if _TOTAL_CAP_CONTEXT.search(prefix) or _NON_ORDER_CAP_SCOPE.match(text[match.end():]):
+                continue
+            if not _REWARD_CONTEXT.search(prefix) and prefix.strip(" ,:"):
+                continue
+            threshold = re.search(rf"\b(?:đơn(?:\s+hàng)?\s+)?(?:từ|trên|đạt)\s+{_MONEY_CAPTURE}", prefix, re.I)
+            if threshold and (minimum := parse_vnd_amount(threshold.group(1))) is not None:
+                thresholds.add(minimum)
+            if (amount := parse_vnd_amount(match.group(1))) is not None:
+                amounts.setdefault(amount, clause)
+    # Different explicit order thresholds can intentionally set different tier caps.
+    return amounts if len(amounts) > 1 and len(thresholds) <= 1 else {}
+
+
+def has_unresolved_source_conflict(spec: CampaignSpec) -> bool:
+    """Check preserved raw terms even when coverage came from an older client."""
+    source = spec.source_text or ""
+    chosen = spec.source_conflict_resolutions
+    if conflicting_customer_clause(source):
+        required_choice = "A" if spec.eligibility.require_new_user else "B"
+        if chosen.get("CONFLICT_USER_ELIGIBILITY") != required_choice:
+            return True
+    _, clauses = segment_vietnamese_clauses(source)
+    caps = list(conflicting_reward_caps(clauses))
+    if not caps:
+        return False
+    choice = chosen.get("CONFLICT_REWARD_CAP")
+    if len(caps) != 2 or choice is None:
+        return True
+    return spec.reward.per_tx_cap != caps[0 if choice == "A" else 1]
 
 
 def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") -> CampaignSpec:
@@ -239,6 +303,8 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     nfc_text = _reading_text(source)
     lower = nfc_text.lower()
     conflict = conflicting_customer_clause(source)
+    cap_conflict = conflicting_reward_caps(clauses)
+    cap_conflict_ids = {clause.clause_id for clause in cap_conflict.values()}
 
     elig = EligibilityRule()
     reward = RewardFormula()
@@ -311,8 +377,13 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
         elig.order_sequence_mode = OrderSequenceMode.FIRST_QUALIFYING
 
     # 3. Tiered vs Percentage vs Fixed Reward & Threshold
+    explicit_tier_list = _TIER_LIST.search(lower)
+    expected_tier_count = None
+    if explicit_tier_list and (count := explicit_tier_list.group(1)):
+        expected_tier_count = _TIER_COUNTS[count] if count in _TIER_COUNTS else int(count)
+    tier_prefix = r"(?:\bđơn\s+|(?<=[,:;])\s*)" if explicit_tier_list else r"\bđơn\s+"
     tier_pair_re = re.compile(
-        rf"đơn\s+(từ|trên)\s+{_MONEY_CAPTURE}\s*(?:hoàn|tặng|giảm)\s+"
+        rf"{tier_prefix}(từ|trên)\s+{_MONEY_CAPTURE}\s*(?:hoàn|tặng|giảm|bớt)\s+"
         rf"(?:(\d+(?:[.,]\d+)?)\s*%(?:\s+tối\s+đa\s+{_MONEY_CAPTURE})?|{_MONEY_CAPTURE})",
         re.IGNORECASE,
     )
@@ -367,7 +438,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             pct_val = float(pct_m.group(1).replace(",", "."))
             reward.rate_bps = min(10_000, max(0, int(round(pct_val * 100))))
             cap_m = re.search(
-                rf"(?:tối\s+đa|đến)\s+{_MONEY_CAPTURE}",
+                rf"(?:tối\s+đa|cao\s+nhất|trần|không\s+quá|đến)\s+{_MONEY_CAPTURE}",
                 nfc_text[pct_m.end() :],
                 re.IGNORECASE,
             ) or re.search(rf"tối\s+đa\s+{_MONEY_CAPTURE}", nfc_text, re.IGNORECASE)
@@ -377,11 +448,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                     reward.per_tx_cap = parsed_cap
         else:
             reward.reward_type = RewardType.FIXED
-            rew_m = re.search(
-                rf"(?:hoàn|tặng|giảm)(?:\s+ngay|\s+tiền)?\s+{_MONEY_CAPTURE}",
-                nfc_text,
-                re.IGNORECASE,
-            )
+            rew_m = _REWARD_FIXED_RE.search(nfc_text)
             if rew_m:
                 parsed_rew = parse_vnd_amount(rew_m.group(1))
                 if parsed_rew is not None:
@@ -398,7 +465,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
 
         thresh_m = re.search(
             rf"(?:đạt\s+từ|giá\s+trị\s+từ|đơn\s+(?:hàng\s+)?từ|mua\s+từ|từ\s+mức"
-            rf"|từ|đạt|trên|lớn\s+hơn|vượt)\s+{_MONEY_CAPTURE}",
+            rf"|từ|đạt|chạm|trên|lớn\s+hơn|vượt|ít\s+nhất)\s+{_MONEY_CAPTURE}",
             nfc_text,
             re.IGNORECASE,
         )
@@ -623,13 +690,20 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             elig.end_day_inclusive = not bool(re.search(r"00:00\s+đầu\s+ngày", lower))
 
     # 9. Usage & Monetary Caps + Clawback + Quota Restore
-    day_cap_m = re.search(r"(\d+)\s*(?:lần|lượt|đơn)\s*/\s*ngày", lower)
+    # An external quota such as "2 lượt mỗi tháng" must not become a campaign cap.
+    usage_text = "; ".join(
+        fragment
+        for clause in clauses
+        for fragment in re.split(r",\s+", _reading_text(clause.text).lower())
+        if not has_external_quota(fragment)
+    )
+    day_cap_m = re.search(r"(\d+)\s*(?:lần|lượt|đơn)\s*/\s*ngày", usage_text)
     if day_cap_m:
         caps.max_uses_per_day = min(20, max(1, int(day_cap_m.group(1))))
 
     if re.search(
         r"không\s+giới\s+hạn\s+(?:số\s+)?(?:lượt|lần)(?:\s*/\s*|\s+)(?:toàn\s+)?(?:chiến\s+dịch|chương\s+trình)",
-        lower,
+        usage_text,
     ):
         caps.max_uses_campaign = None
     else:
@@ -638,7 +712,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             r"(?:/\s*(?:toàn\s+)?(?:chiến\s+dịch|chương\s+trình|khách)|toàn\s+(?:chiến\s+dịch|chương\s+trình)|trong\s+suốt)"
             r"|tối\s+đa\s+0?(\d+)\s*(?:lần|lượt|đơn)(?!\s*/\s*ngày)"
             r"|mỗi\s+khách(?:\s+hàng)?\s+(?:tối đa\s+)?(\d+)\s*(?:lần|lượt)(?!\s*/\s*ngày)",
-            lower,
+            usage_text,
         )
         if camp_cap_m:
             raw_cap = next(group for group in camp_cap_m.groups() if group is not None)
@@ -677,6 +751,21 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
     if re.search(r"(?<!không\s)(?:khôi\s+phục\s+lượt|hoàn\s+lại\s+lượt)", lower):
         caps.quota_consumption_mode = QuotaConsumptionMode.RESTORE_ON_FULL_CLAWBACK
 
+    # The IR represents one fixed amount or percentage unless a valid tier list was read.
+    stated_rates = {
+        Decimal(match.group(1).replace(",", ".")) * 100
+        for match in _REWARD_PCT_RE.finditer(nfc_text)
+    }
+    stated_fixed = {
+        parse_vnd_amount(match.group(1)) for match in _REWARD_FIXED_RE.finditer(nfc_text)
+    }
+    multiple_rewards = reward.reward_type != RewardType.TIERED and (
+        len(stated_rates) > 1 or len(stated_fixed) > 1 or bool(stated_rates and stated_fixed)
+    )
+    invalid_rates = {
+        rate for rate in stated_rates if rate != rate.to_integral_value() or rate > 10_000
+    }
+
     # 10. Annotate ClauseCoverageItems with mapped paths & formal summaries
     enriched_clauses: list[ClauseCoverageItem] = []
     for cl in clauses:
@@ -686,16 +775,31 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             continue
 
         cl_l = _reading_text(cl.text).lower()
-        if reward.reward_type == RewardType.FIXED and "%" in _NON_REWARD_PERCENT.sub("", cl_l):
+        warning = None
+        tier_count = len(reward.tiers)
+        if _TIER_LIST.search(cl_l) and (
+            tier_count < 2 or (expected_tier_count is not None and tier_count != expected_tier_count)
+        ):
+            warning = "Số bậc thưởng đọc được chưa khớp với số bậc trong thể lệ."
+        elif reward.reward_type == RewardType.FIXED and "%" in _NON_REWARD_PERCENT.sub("", cl_l):
+            warning = "Chưa xác định được cách áp dụng tỷ lệ phần trăm trong câu này."
+        elif any(
+            Decimal(match.group(1).replace(",", ".")) * 100 in invalid_rates
+            for match in _REWARD_PCT_RE.finditer(cl_l)
+        ):
+            warning = "Tỷ lệ thưởng trong câu này nằm ngoài độ chính xác hoặc giới hạn hỗ trợ."
+        elif multiple_rewards and (_REWARD_PCT_RE.search(cl_l) or _REWARD_FIXED_RE.search(cl_l)):
+            warning = "Có nhiều mức thưởng nhưng chưa xác định được điều kiện áp dụng từng mức."
+        if warning:
             unmodeled.append(cl.text)
             enriched_clauses.append(cl.model_copy(update={
                 "tier": CoverageTier.UNMODELED,
-                "warning_note": "Chưa xác định được cách áp dụng tỷ lệ phần trăm trong câu này.",
+                "warning_note": warning,
             }))
             continue
         paths: list[str] = []
         summaries: list[str] = []
-        if any(w in cl_l for w in ("hoàn", "tặng", "giảm", "%")):
+        if any(w in cl_l for w in ("hoàn", "tặng", "giảm", "bớt", "%")):
             paths.append("reward")
             if reward.reward_type == RewardType.FIXED:
                 summaries.append(f"reward = {reward.fixed_amount:,}đ")
@@ -745,6 +849,13 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             cl = cl.model_copy(update={
                 "tier": CoverageTier.AMBIGUOUS,
                 "warning_note": "Khách cũ có được dùng không?",
+            })
+        if cl.clause_id in cap_conflict_ids:
+            if "reward" not in paths:
+                paths.append("reward.per_tx_cap")
+            cl = cl.model_copy(update={
+                "tier": CoverageTier.AMBIGUOUS,
+                "warning_note": "Thể lệ nêu nhiều mức trần cho cùng phần thưởng trên mỗi đơn.",
             })
         if any(
             w in cl_l
@@ -855,6 +966,12 @@ class VietnamesePromoCompiler:
                 system_prompt=_COMPILER_SYSTEM_PROMPT,
                 user_prompt=user_prompt,
             )
+            if (
+                det_spec.reward.reward_type == RewardType.PERCENTAGE
+                and llm_core.reward.reward_type == RewardType.FIXED
+            ):
+                det_spec.compilation_degraded = True
+                return det_spec, "deterministic-fallback-degraded"
             llm_unmodeled_ids = set(llm_core.unmodeled_clause_ids)
             merged_clauses: list[ClauseCoverageItem] = []
             merged_unmodeled = list(det_spec.unmodeled_clauses)

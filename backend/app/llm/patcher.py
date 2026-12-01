@@ -14,7 +14,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.synthesizer import verify_equivalence
-from app.llm.compiler import compile_deterministic_vi
+from app.llm.compiler import compile_deterministic_vi, has_unresolved_source_conflict
+from app.llm.segmenter import recheck_source_scope
 from app.schema.promo_ir import (
     ALL_CATEGORIES,
     ALL_PAYMENT_SOURCES,
@@ -23,6 +24,7 @@ from app.schema.promo_ir import (
     ClawbackPolicy,
     ComparisonOp,
     CounterexampleWitness,
+    CoverageTier,
     EquivalenceVerificationResult,
     LinkedBankStatus,
     MonetaryCapBehavior,
@@ -352,6 +354,13 @@ def generate_verified_dual_patch(
         promise_spec=promise_spec, config_spec=config_spec, max_horizon=max_horizon
     )
     diffs = compute_spec_field_diffs(promise_spec, config_spec)
+    reviewed_source = recheck_source_scope(promise_spec)
+    needs_text_review = (
+        reviewed_source.compilation_degraded
+        or bool(reviewed_source.unmodeled_clauses)
+        or has_unresolved_source_conflict(reviewed_source)
+        or any(cl.tier != CoverageTier.FORMALIZED for cl in reviewed_source.clause_coverage)
+    )
 
     if ver.is_equivalent:
         return DualPatchProposal(
@@ -366,7 +375,7 @@ def generate_verified_dual_patch(
             rewritten_promise_text_vi=promise_spec.source_text
             or render_unambiguous_vietnamese_tnc(config_spec),
             patched_promise_spec=promise_spec.model_copy(deep=True),
-            promise_patch_verified_equivalent=True,
+            promise_patch_verified_equivalent=not needs_text_review,
         )
 
     story_parts: list[str] = []
@@ -394,16 +403,23 @@ def generate_verified_dual_patch(
         promise_spec=promise_spec, config_spec=patched_config, max_horizon=check_horizon
     )
 
-    # Option 2: Synthesize Vietnamese T&C and RE-COMPILE FROM SCRATCH to prove round-trip fidelity!
-    rewritten_vi = render_unambiguous_vietnamese_tnc(config_spec)
-    recompiled_from_text = compile_deterministic_vi(
-        rewritten_vi, campaign_id=f"{promise_spec.campaign_id}-rewritten"
-    )
-    recheck_text = verify_equivalence(
-        promise_spec=recompiled_from_text,
-        config_spec=config_spec,
-        max_horizon=check_horizon,
-    )
+    if needs_text_review:
+        story_parts.append(
+            "Giữ nguyên thể lệ vì còn điều khoản cần duyệt trước khi viết lại."
+        )
+        rewritten_vi = promise_spec.source_text or ""
+        recompiled_from_text = reviewed_source
+        text_verified = False
+    else:
+        rewritten_vi = render_unambiguous_vietnamese_tnc(config_spec)
+        recompiled_from_text = compile_deterministic_vi(
+            rewritten_vi, campaign_id=f"{promise_spec.campaign_id}-rewritten"
+        )
+        text_verified = verify_equivalence(
+            promise_spec=recompiled_from_text,
+            config_spec=config_spec,
+            max_horizon=check_horizon,
+        ).is_equivalent
 
     return DualPatchProposal(
         executive_summary_vi=" ".join(story_parts),
@@ -412,5 +428,5 @@ def generate_verified_dual_patch(
         config_patch_verified_equivalent=recheck_config.is_equivalent,
         rewritten_promise_text_vi=rewritten_vi,
         patched_promise_spec=recompiled_from_text,
-        promise_patch_verified_equivalent=recheck_text.is_equivalent,
+        promise_patch_verified_equivalent=text_verified,
     )

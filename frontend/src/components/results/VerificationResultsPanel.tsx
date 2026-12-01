@@ -282,6 +282,10 @@ export function VerificationResultsPanel({
   const hasUnmodeledWarning =
     (result.promise_spec.unmodeled_clauses?.length ?? 0) > 0 ||
     (result.promise_spec.clause_coverage ?? []).some((c) => c.tier === "UNMODELED");
+  const requiresPolicyReview = hasUnmodeledWarning ||
+    result.promise_spec.compilation_degraded || result.config_spec.compilation_degraded ||
+    result.promise_spec.clause_coverage?.some(c => c.tier === "AMBIGUOUS");
+  const usedFallback = result.promise_spec.compilation_degraded || result.config_spec.compilation_degraded;
 
   const shareUrl =
     typeof window !== "undefined"
@@ -299,8 +303,8 @@ export function VerificationResultsPanel({
   const bannerStyle = isInconclusive
     ? "border-amber-400 bg-amber-50/90"
     : verification.is_equivalent
-      ? hasUnmodeledWarning
-        ? "border-amber-400 bg-emerald-50/60"
+      ? requiresPolicyReview
+        ? "border-amber-400 bg-amber-50/90"
         : "border-emerald-400 bg-emerald-50/80"
       : verification.risk_type === "BROKEN_PROMISE"
         ? "border-rose-400 bg-rose-50/80"
@@ -314,7 +318,7 @@ export function VerificationResultsPanel({
       <div className={`rounded-2xl border-2 p-5 shadow-sm ${bannerStyle}`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            {isInconclusive ? (
+            {isInconclusive || (verification.is_equivalent && requiresPolicyReview) ? (
               <AlertTriangle className="h-8 w-8 shrink-0 text-amber-600" />
             ) : verification.is_equivalent ? (
               <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-600" />
@@ -327,30 +331,40 @@ export function VerificationResultsPanel({
                   {isInconclusive
                     ? `Chưa thể kết luận trong phạm vi đã kiểm tra`
                     : verification.is_equivalent
-                      ? `Cùng số tiền trong phạm vi ${verification.max_tx_horizon_checked} giao dịch`
+                      ? requiresPolicyReview
+                        ? "Còn điều kiện cần người duyệt"
+                        : `Cùng số tiền trong phạm vi ${verification.max_tx_horizon_checked} giao dịch`
                       : verification.risk_type === "BROKEN_PROMISE"
                         ? "Khách nhận ít hơn thể lệ"
                         : verification.risk_type === "PROMO_EXPLOIT"
-                          ? "PHÁT HIỆN LỖ HỔNG RÒ RỈ NGÂN SÁCH (PROMO EXPLOIT)"
+                          ? "Cấu hình chi vượt thể lệ"
                           : "Có trường hợp khách nhận thiếu và trường hợp hệ thống chi thừa"}
                 </h3>
               </div>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
                 {isInconclusive
-                  ? verification.soundness_notice_vi
-                  : dual_patch.executive_summary_vi}
+                  ? "Cần người duyệt kiểm tra thêm trước khi phát hành."
+                  : verification.is_equivalent && requiresPolicyReview
+                    ? "Hai cấu hình cho cùng số tiền trong phần đã mô hình hóa. Hãy xem các điều kiện cần xác nhận trước khi phát hành."
+                    : verification.is_equivalent
+                      ? "Thể lệ và cấu hình cho cùng số tiền trong phạm vi đã kiểm tra."
+                      : "Xem từng hóa đơn bên dưới để biết số tiền thay đổi ở đơn nào."}
               </p>
-              <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary><p className="my-2">Z3 {verification.solve_time_ms} ms · K ≤ {verification.max_tx_horizon_checked} · đối chứng Python Oracle trên phản ví dụ.</p>
-                <span className="rounded bg-white/80 px-2 py-0.5 ring-1 ring-slate-200">
-                  Đầu vào:{" "}
-                  {result.input_source_mode === "PRESET_CURATED_IR"
+              {usedFallback && <p className="mt-2 rounded-md bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-950">
+                Lượt đọc AI chưa hoàn tất. Hệ thống dùng bộ quy tắc dự phòng và yêu cầu người duyệt trước khi phát hành.
+              </p>}
+              <details className="mt-2 text-xs text-slate-600">
+                <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
+                <p className="my-2">Z3 {verification.solve_time_ms} ms · K ≤ {verification.max_tx_horizon_checked} · đối chứng Python Oracle trên phản ví dụ.</p>
+                {verification.soundness_notice_vi && <p className="my-2">{verification.soundness_notice_vi}</p>}
+                {dual_patch.executive_summary_vi && <p className="my-2">{dual_patch.executive_summary_vi}</p>}
+                <p className="mt-2">Đầu vào {result.input_source_mode === "PRESET_CURATED_IR"
                     ? "IR chuẩn hóa của Preset mẫu"
-                    : `Biên dịch từ văn bản (${result.compiler_engine_used ?? "compiler"})`}
-                </span>
+                    : `biên dịch từ văn bản (${result.compiler_engine_used ?? "compiler"})`}</p>
                 {result.promise_spec_hash && (
-                  <span className="rounded bg-white/80 px-2 py-0.5 ring-1 ring-slate-200">
+                  <p className="break-all">
                     Phiên bản IR: #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
-                  </span>
+                  </p>
                 )}
               </details>
             </div>
@@ -512,9 +526,6 @@ export function VerificationResultsPanel({
                       ? "CẤU HÌNH ÂM THẦM CHẶN (Thể lệ không ghi)"
                       : "ĐIỀU KHOẢN NGOÀI MÔ HÌNH / CHƯA CÀI"}
                   </span>
-                  <code className="font-mono text-[11px] text-slate-400">
-                    {f.field_path}
-                  </code>
                 </div>
                 <p className="mt-1.5 font-semibold text-slate-900">{f.message_vi}</p>
                 <p className="mt-1 text-slate-600">→ {f.action_recommendation_vi}</p>
@@ -531,8 +542,7 @@ export function VerificationResultsPanel({
             <div className="flex items-center gap-2">
               <Wrench className="h-4 w-4 text-emerald-600" />
               <h3 className="text-sm font-bold text-slate-900">
-                ĐỀ XUẤT BẢN VÁ KÉP (Kiểm chứng khép kín trong phạm vi K ≤{" "}
-                {verification.max_tx_horizon_checked})
+                Cách sửa đã kiểm tra trên tối đa {verification.max_tx_horizon_checked} giao dịch
               </h3>
             </div>
             <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
@@ -563,30 +573,28 @@ export function VerificationResultsPanel({
 
           {patchTab === "CONFIG_FIX" ? (
             <div className="mt-4 space-y-3">
-              <div className="space-y-2">
-                {dual_patch.field_diffs.map((d) => (
-                  <div
-                    key={d.field_path}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 font-mono text-xs"
-                  >
-                    <span className="font-bold text-slate-800">{d.field_path}</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-rose-100 px-2 py-0.5 text-rose-800 line-through">
-                        {JSON.stringify(d.config_value)}
-                      </span>
-                      <span>→</span>
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-900">
-                        {JSON.stringify(d.promise_value)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {roundtrip_translation?.semantic_diffs.map((diff) => (
+                <div key={diff.dimension_id} className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                  <p className="font-bold text-slate-900">{diff.dimension_title_vi}</p>
+                  <p className="text-slate-700">Đang cài {diff.config_plain_vi}</p>
+                  <p className="text-emerald-900">Sửa thành {diff.promise_plain_vi}</p>
+                </div>
+              ))}
+              <details className="text-xs text-slate-600">
+                <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
+                <ul className="mt-2 space-y-1">
+                  {dual_patch.field_diffs.map((diff) => (
+                    <li key={diff.field_path}>
+                      <code className="break-all">{diff.field_path} · {JSON.stringify(diff.config_value)} → {JSON.stringify(diff.promise_value)}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <span className="text-xs font-medium text-emerald-700">
                   {dual_patch.config_patch_verified_equivalent
                     ? `✓ Đã đối chiếu lại với thể lệ (số giao dịch ≤ ${verification.max_tx_horizon_checked})`
-                    : "⚠ Bản vá vượt phạm vi K hiện tại — cần tăng K để xác nhận hết hạn mức lượt"}
+                    : "Chưa xác nhận được bản vá trong phạm vi đang kiểm tra. Hãy mở rộng lịch sử đối chiếu."}
                 </span>
                 {!readOnly && onApplyConfigPatch ? (
                   <button
@@ -619,10 +627,10 @@ export function VerificationResultsPanel({
                   </span>
                 ) : (
                   <span className="text-xs font-semibold text-amber-800">
-                    ⚠ Cần người duyệt kiểm tra lại câu chữ trước khi ban hành (biên dịch tự động chưa khớp toàn phần)
+                    Cần người duyệt kiểm tra câu chữ. Thể lệ gốc được giữ cho đến khi xác nhận được bản thay thế.
                   </span>
                 )}
-                {!readOnly && onApplyPromisePatch ? (
+                {!readOnly && onApplyPromisePatch && dual_patch.promise_patch_verified_equivalent && (
                   <button
                     type="button"
                     onClick={() =>
@@ -635,10 +643,6 @@ export function VerificationResultsPanel({
                   >
                     Cập nhật Thể lệ theo bản viết lại & Biên dịch lại
                   </button>
-                ) : (
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    Chế độ xem ảnh chụp cố định (Permalink)
-                  </span>
                 )}
               </div>
             </div>
@@ -651,11 +655,11 @@ export function VerificationResultsPanel({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              BỘ KIỂM THỬ HỒI QUY & CỔNG PHÁT HÀNH CI/CD ({regressionSuite?.cases.length ?? 0}{" "}
+              Bài kiểm thử hồi quy và kiểm tra phát hành ({regressionSuite?.cases.length ?? 0}{" "}
               ca đã khóa)
             </h3>
             <p className="text-xs text-slate-500">
-              Cổng CI luôn đối chiếu trực tiếp văn bản và cấu hình hiện hành trên màn hình kèm toàn bộ test hồi quy
+              Đối chiếu thể lệ và cấu hình hiện tại, rồi chạy lại những tình huống đã lưu.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -669,15 +673,6 @@ export function VerificationResultsPanel({
                   />
                   Đã duyệt thủ công mệnh đề màu cam
                 </label>
-                {ackUnmodeled && (
-                  <input
-                    type="text"
-                    value={reviewerId}
-                    onChange={(e) => setReviewerId(e.target.value)}
-                    placeholder="Tên/Email người duyệt (Audit Log)"
-                    className="rounded-lg border border-orange-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
-                  />
-                )}
               </>
             )}
             {regressionSuite && regressionSuite.cases.length > 0 && (
@@ -696,8 +691,8 @@ export function VerificationResultsPanel({
               type="text"
               value={reviewerId}
               onChange={(e) => setReviewerId(e.target.value)}
-              placeholder="Mã/Email người duyệt (audit log)"
-              aria-label="Mã hoặc email người duyệt cổng CI"
+              placeholder="Mã người duyệt (tùy chọn)"
+              aria-label="Mã người duyệt"
               className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
             <button
@@ -711,7 +706,7 @@ export function VerificationResultsPanel({
         </div>
 
         {ciGateResult && (
-          <div
+          <div role="status"
             className={`mt-3.5 rounded-xl border p-3 text-xs font-semibold ${
               ciGateResult.gate_decision === "PASS"
                 ? "border-emerald-300 bg-emerald-50 text-emerald-950"
@@ -729,23 +724,25 @@ export function VerificationResultsPanel({
                 ) : (
                   <AlertOctagon className="h-4 w-4 text-rose-600" />
                 )}
-                <span>
-                  Quyết định Cổng Phát Hành:{" "}
-                  <strong>{ciGateResult.gate_decision}</strong> —{" "}
-                  {ciGateResult.gate_reason_vi}
-                </span>
+                <strong>
+                  {ciGateResult.gate_decision === "PASS" ? "Đạt phạm vi đã kiểm tra"
+                    : ciGateResult.gate_decision === "REVIEW_REQUIRED" ? "Cần người duyệt" : "Chặn phát hành"}
+                  {" · "}{ciGateResult.gate_decision}
+                </strong>
               </div>
-              <span className="font-mono text-[11px] opacity-80">
-                {ciGateResult.audit_id ? `Audit: ${ciGateResult.audit_id} · ` : ""}
-                {ciGateResult.verified_reviewer
-                  ? `Người duyệt: ${ciGateResult.verified_reviewer} · `
-                  : ""}
-                Mã phiên bản: #{ciGateResult.promise_spec_hash} ↔ #
-                {ciGateResult.config_spec_hash} · Hồi quy:{" "}
+              <span className="text-[11px] opacity-80">
+                Hồi quy{" "}
                 {ciGateResult.regression_passed_count} đạt /{" "}
                 {ciGateResult.regression_failed_count} trượt
               </span>
             </div>
+            <details className="mt-2">
+              <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
+              <p className="mt-2">{ciGateResult.gate_reason_vi}</p>
+              {ciGateResult.audit_id && <p className="mt-1">Nhật ký {ciGateResult.audit_id}</p>}
+              {ciGateResult.verified_reviewer && <p className="mt-1">Người duyệt {ciGateResult.verified_reviewer}</p>}
+              <p className="mt-1 break-all">Mã phiên bản #{ciGateResult.promise_spec_hash} ↔ #{ciGateResult.config_spec_hash}</p>
+            </details>
           </div>
         )}
 

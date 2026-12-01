@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Protocol, Self, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -33,7 +33,26 @@ from app.api.state_store import SharedKeyValueStore
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
-DEFAULT_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+DEFAULT_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+
+
+class _StructuredResponse(str):
+    """JSON text with the upstream model identifier when the API supplies one."""
+
+    model: str
+
+    def __new__(cls, value: str, model: object) -> Self:
+        response = super().__new__(cls, value)
+        response.model = model.strip().removeprefix("models/") if isinstance(model, str) else ""
+        return response
+
+
+def resolved_provider_name(configured_name: str, response: str) -> str:
+    if not isinstance(response, _StructuredResponse) or not response.model:
+        return configured_name
+    vendor, _, configured_model = configured_name.partition(":")
+    _, separator, key_slot = configured_model.partition("#")
+    return f"{vendor}:{response.model}{separator}{key_slot}"
 
 
 @dataclass
@@ -170,7 +189,7 @@ class GeminiStructuredProvider:
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = DEFAULT_GEMINI_MODELS[0],
         base_url: str = "https://generativelanguage.googleapis.com/v1beta",
         key_slot_label: str = "",
     ) -> None:
@@ -246,7 +265,7 @@ class GeminiStructuredProvider:
             text = _extract_gemini_parts_text(data)
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMProviderError(f"Unexpected Gemini response structure: {data}") from exc
-        return _extract_json_object(text)
+        return _StructuredResponse(_extract_json_object(text), data.get("modelVersion"))
 
     def generate_vision_json(
         self,
@@ -302,7 +321,7 @@ class GeminiStructuredProvider:
             v_text = _extract_gemini_parts_text(data)
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMProviderError(f"Unexpected Gemini Vision response: {data}") from exc
-        return _extract_json_object(v_text)
+        return _StructuredResponse(_extract_json_object(v_text), data.get("modelVersion"))
 
 
 class OpenAIStructuredProvider:
@@ -373,7 +392,7 @@ class OpenAIStructuredProvider:
             text: str = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMProviderError(f"Unexpected OpenAI response structure: {data}") from exc
-        return _extract_json_object(text)
+        return _StructuredResponse(_extract_json_object(text), data.get("model"))
 
 
 class FailoverStructuredLLMClient:
@@ -459,7 +478,7 @@ class FailoverStructuredLLMClient:
         if explicit_o_models:
             openai_models = explicit_o_models
         else:
-            openai_models = (["llama-3.3-70b-versatile"] if urlsplit(base_url).hostname == "api.groq.com"
+            openai_models = (["openai/gpt-oss-120b"] if urlsplit(base_url).hostname == "api.groq.com"
                              else list(DEFAULT_OPENAI_MODELS))
             single_om = os.environ.get("OPENAI_MODEL", "").strip()
             if single_om and single_om not in openai_models:
@@ -576,19 +595,20 @@ class FailoverStructuredLLMClient:
                     )
                     provider_ms = round((time.perf_counter() - started) * 1000, 2)
                     validated = response_model.model_validate_json(raw_json)
+                    source = resolved_provider_name(provider.provider_name, raw_json)
                     if self.current_request is not None:
                         self.current_request.provider_latency_ms = provider_ms
                     canonical_json = validated.model_dump_json()
                     if self._shared_store is not None and self._shared_store.is_redis:
                         self._shared_store.set_json(
-                            f"giuloi:llm-v2:{cache_key}", {"provider": provider.provider_name, "payload": canonical_json}, ttl_seconds=86_400
+                            f"giuloi:llm-v2:{cache_key}", {"provider": source, "payload": canonical_json}, ttl_seconds=86_400
                         )
                     with self._cache_lock:
-                        self._cache[cache_key] = (canonical_json, provider.provider_name)
+                        self._cache[cache_key] = (canonical_json, source)
                         self._cache.move_to_end(cache_key)
                         if len(self._cache) > self._cache_capacity:
                             self._cache.popitem(last=False)
-                    return validated, provider.provider_name
+                    return validated, source
                 except ValidationError as val_exc:
                     err_msg = str(val_exc)
                     errors_log.append(
