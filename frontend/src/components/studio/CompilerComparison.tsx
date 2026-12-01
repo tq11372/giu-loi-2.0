@@ -41,6 +41,12 @@ function equalValues(a: unknown, b: unknown, key: string) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+const rewardTypesByField: Record<string, string> = {
+  fixed_amount: "FIXED",
+  rate_bps: "PERCENTAGE",
+  tiers: "TIERED",
+};
+
 export function CompilerComparison({ measurement }: { measurement: CompileMeasurement }) {
   const { engine, elapsedMs, providerMs, grammar, spec } = measurement;
   const isCache = /^(?:db-cache|cache):/i.test(engine);
@@ -53,8 +59,11 @@ export function CompilerComparison({ measurement }: { measurement: CompileMeasur
       const baseline = grammar[`grammar_${group}`] as Record<string, unknown>;
       const actual = (spec[group] ?? {}) as Record<string, unknown>;
       for (const key of new Set([...Object.keys(baseline), ...Object.keys(actual)])) {
-        if (!equalValues(baseline[key], actual[key], key)) {
-          differences.push({ key, before: display(baseline[key], key), after: display(actual[key], key) });
+        const type = group === "reward" ? rewardTypesByField[key] : undefined;
+        const before = type && baseline.reward_type !== type ? undefined : baseline[key];
+        const after = type && actual.reward_type !== type ? undefined : actual[key];
+        if (!equalValues(before, after, key)) {
+          differences.push({ key, before: display(before, key), after: display(after, key) });
         }
       }
     }

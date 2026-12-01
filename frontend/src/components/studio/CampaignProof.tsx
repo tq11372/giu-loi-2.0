@@ -1,5 +1,5 @@
 import { ArrowDown, Sparkles } from "lucide-react";
-import type { VerifyEquivalenceResponse } from "@/generated/api-types";
+import type { TxEvent, VerifyEquivalenceResponse } from "@/generated/api-types";
 import { formatVnd } from "@/lib/api";
 
 type Props = {
@@ -10,6 +10,11 @@ type Props = {
   productPromise: string;
   onTryText: () => void;
 };
+
+function paidMinute(transaction: TxEvent) {
+  return (transaction.created_day ?? 0) * 1440 +
+    (transaction.created_minute ?? 720) + (transaction.payment_lag_minutes ?? 0);
+}
 
 export function CampaignProof({ result, preview, loading, message, productPromise, onTryText }: Props) {
   const verification = result?.verification;
@@ -23,7 +28,12 @@ export function CampaignProof({ result, preview, loading, message, productPromis
   const count = witness?.transactions.length ?? 2;
   const promised = witness?.promise_trace.total_final_reward ?? 0;
   const configured = witness?.config_trace.total_final_reward ?? 20_000;
-  const orders = witness?.transactions.map((tx, index) => {
+  const transactions = witness?.transactions;
+  const usePaymentOrder = transactions?.every(tx => tx.status !== "CANCELLED");
+  const orderedTransactions = transactions && usePaymentOrder
+    ? [...transactions].sort((a, b) => paidMinute(a) - paidMinute(b))
+    : transactions;
+  const orders = orderedTransactions?.map((tx, index) => {
     const gross = tx.gross_amount ?? 0;
     const net = Math.max(0, gross - (tx.other_discount ?? 0));
     const basis = eligibility?.threshold_basis === "GROSS"
@@ -31,8 +41,9 @@ export function CampaignProof({ result, preview, loading, message, productPromis
       : net + (eligibility?.threshold_basis === "NET_INCL_SHIPPING" ? tx.shipping_fee ?? 0 : 0);
     const min = eligibility?.min_amount ?? 0;
     const meets = eligibility?.threshold_op === "GT" ? basis > min : basis >= min;
-    return `Đơn #${index + 1} ${formatVnd(basis)}${min ? (meets ? " đạt ngưỡng" : " dưới ngưỡng") : ""}`;
-  }) ?? ["Đơn #1 150.000đ dưới ngưỡng", "Đơn #2 200.000đ đạt ngưỡng"];
+    const label = usePaymentOrder ? `Thanh toán #${index + 1}` : `Đơn #${tx.tx_index ?? index + 1}`;
+    return `${label} ${formatVnd(basis)}${min ? (meets ? " đạt ngưỡng" : " dưới ngưỡng") : ""}`;
+  }) ?? ["Thanh toán #1 150.000đ dưới ngưỡng", "Thanh toán #2 200.000đ đạt ngưỡng"];
   const heading = showExample
     ? `${preview ? "Ví dụ lệch" : "Phát hiện lệch"} ${formatVnd(Math.abs(witness?.delta_vnd ?? 20_000))} trên ${count} giao dịch`
     : loading
