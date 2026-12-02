@@ -4,15 +4,39 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronRight,
   HelpCircle,
   Sparkles,
-  Wand2,
 } from "lucide-react";
 import type {
   AmbiguityQuestion,
   ClauseCoverageItem,
 } from "@/generated/api-types";
 import { formatVnd } from "@/lib/api";
+
+export interface QuickAiSample {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export const QUICK_AI_SAMPLES: QuickAiSample[] = [
+  {
+    id: "unaccented-ai",
+    label: "Câu không dấu (AI)",
+    text: "don tu 145k giam 12%, max 22k, moi kh 1 lan thoi nha",
+  },
+  {
+    id: "contradiction-cap",
+    label: "Thưởng > trần",
+    text: "Hoàn ngay 50.000đ cho mỗi đơn hàng từ 200.000đ tính trên số tiền thực trả chưa gồm phí giao hàng. Mức hoàn tối đa cho mỗi giao dịch không vượt quá 20.000đ.",
+  },
+  {
+    id: "ambiguous-first",
+    label: "Câu mơ hồ đơn đầu",
+    text: "Hoàn 10% tối đa 20.000đ cho đơn đầu tiên từ 100.000đ. Tối đa 1 lượt/toàn chương trình.",
+  },
+];
 
 interface PolicyEditor3ColorProps {
   promiseText: string;
@@ -25,6 +49,42 @@ interface PolicyEditor3ColorProps {
   onAnalyzeText: () => void;
   isAnalyzing: boolean;
   compilerEngine?: string;
+  onSelectQuickSample?: (sample: QuickAiSample) => void;
+}
+
+function getEngineBadge(engine?: string): {
+  label: string;
+  tone: string;
+} {
+  if (!engine) {
+    return {
+      label: "Chưa phân tích",
+      tone: "border-[#E6E8EC] bg-[#F8F9FB] text-[#475569]",
+    };
+  }
+  if (engine === "preset-curated-ir") {
+    return {
+      label: "Kịch bản mẫu",
+      tone: "border-[#E6E8EC] bg-[#F8F9FB] text-[#475569]",
+    };
+  }
+  if (/fallback|degraded/i.test(engine)) {
+    return {
+      label: "Chế độ dự phòng (Quy tắc)",
+      tone: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+    };
+  }
+  if (/deterministic|grammar/i.test(engine)) {
+    return {
+      label: "Bộ quy tắc tiếng Việt",
+      tone: "border-[#E6E8EC] bg-[#F8F9FB] text-[#475569]",
+    };
+  }
+  const cleanName = engine.replace(/^(?:db-cache|cache):/i, "");
+  return {
+    label: `AI trực tiếp (${cleanName})`,
+    tone: "border-[#F5D0E6] bg-[#FDF2F8] text-[#BE185D]",
+  };
 }
 
 export function PolicyEditor3Color({
@@ -38,9 +98,22 @@ export function PolicyEditor3Color({
   onAnalyzeText,
   isAnalyzing,
   compilerEngine,
+  onSelectQuickSample,
 }: PolicyEditor3ColorProps) {
   const [activeClauseId, setActiveClauseId] = useState<string | null>(null);
-  const activeClause = clauseCoverage.find((c) => c.clause_id === activeClauseId) || null;
+  const isPresetCurated =
+    compilerEngine === "preset-curated-ir" && ambiguityQuestions.length === 0;
+  const activeClause =
+    clauseCoverage.find((c) => c.clause_id === activeClauseId) || null;
+  const activeClauseEffectiveTier =
+    activeClause && isPresetCurated && activeClause.tier === "AMBIGUOUS"
+      ? "FORMALIZED"
+      : activeClause?.tier;
+  const showAmbiguousLegend =
+    !isPresetCurated &&
+    (ambiguityQuestions.length > 0 ||
+      clauseCoverage.some((c) => c.tier === "AMBIGUOUS"));
+  const badge = getEngineBadge(compilerEngine);
 
   // Normalize to Unicode NFC BEFORE slicing UTF-16 offsets so macOS NFD paste never drifts!
   const renderHighlightedText = () => {
@@ -50,7 +123,8 @@ export function PolicyEditor3Color({
     let cursor = 0;
 
     const sorted = [...clauseCoverage].sort(
-      (a, b) => (a.utf16_start ?? a.char_start) - (b.utf16_start ?? b.char_start),
+      (a, b) =>
+        (a.utf16_start ?? a.char_start) - (b.utf16_start ?? b.char_start),
     );
 
     for (const cl of sorted) {
@@ -58,37 +132,41 @@ export function PolicyEditor3Color({
       const e = cl.utf16_end ?? cl.char_end;
       if (s > cursor) {
         segments.push(
-          <span key={`gap-${cursor}`} className="text-slate-500">
+          <span key={`gap-${cursor}`} className="text-[#475569]">
             {nfcText.slice(cursor, s)}
           </span>,
         );
       }
 
       const sliceText = nfcText.slice(s, e) || cl.text;
+      const isActive = activeClauseId === cl.clause_id;
+      const effectiveTier =
+        isPresetCurated && cl.tier === "AMBIGUOUS" ? "FORMALIZED" : cl.tier;
+
       let styleClass =
-        "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-300 hover:bg-emerald-100";
-      let badgeDot = "bg-emerald-500";
-      if (cl.tier === "AMBIGUOUS") {
+        "bg-[#ECFDF5]/70 text-[#065F46] border-b border-[#6EE7B7] hover:bg-[#ECFDF5]";
+      if (effectiveTier === "AMBIGUOUS") {
         styleClass =
-          "bg-amber-50 text-amber-950 ring-2 ring-amber-400 hover:bg-amber-100 font-medium";
-        badgeDot = "bg-amber-500 animate-pulse";
-      } else if (cl.tier === "UNMODELED") {
+          "bg-[#FFFBEB] text-[#92400E] border-b-2 border-[#F59E0B] hover:bg-[#FEF3C7]";
+      } else if (effectiveTier === "UNMODELED") {
         styleClass =
-          "bg-orange-50 text-orange-950 ring-1 ring-orange-300 hover:bg-orange-100";
-        badgeDot = "bg-orange-500";
+          "bg-[#FFF7ED] text-[#9A3412] border-b-2 border-[#FB923C] hover:bg-[#FFEDD5]";
       }
 
       segments.push(
         <button
           key={cl.clause_id}
           type="button"
-          onClick={() =>
-            setActiveClauseId(activeClauseId === cl.clause_id ? null : cl.clause_id)
+          onClick={() => setActiveClauseId(isActive ? null : cl.clause_id)}
+          className={`inline rounded-sm px-1 py-0.5 text-left text-[13px] leading-6 transition ${styleClass} ${
+            isActive ? "ring-1 ring-[#0F172A]/25" : ""
+          }`}
+          title={
+            (effectiveTier === "FORMALIZED" ? undefined : cl.warning_note) ||
+            cl.formal_summary ||
+            "Nhấn để xem cách hệ thống đọc mệnh đề này"
           }
-          className={`inline rounded-md px-1.5 py-0.5 text-left text-sm leading-relaxed transition ${styleClass}`}
-          title={cl.formal_summary || cl.warning_note || "Nhấn để xem chi tiết ánh xạ quy tắc"}
         >
-          <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${badgeDot}`} />
           {sliceText}
         </button>,
       );
@@ -97,7 +175,7 @@ export function PolicyEditor3Color({
 
     if (cursor < nfcText.length) {
       segments.push(
-        <span key="tail" className="text-slate-500">
+        <span key="tail" className="text-[#475569]">
           {nfcText.slice(cursor)}
         </span>,
       );
@@ -106,98 +184,140 @@ export function PolicyEditor3Color({
   };
 
   return (
-    <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="surface-card flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-slate-900 text-xs font-bold text-white">
-              1
-            </span>
-            <h2 className="text-sm font-bold text-slate-900">
-              Thể lệ khách hàng đọc
-            </h2>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-[13px] font-semibold text-[#0F172A]">
+            Thể lệ khuyến mãi
+          </h2>
+          <span
+            className={`max-w-[190px] truncate rounded-md border px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}
+            title={badge.label}
+          >
+            {badge.label}
+          </span>
         </div>
+
         <button
           type="button"
           onClick={onAnalyzeText}
           disabled={isAnalyzing || promiseText.trim().length < 5}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#0F172A] transition hover:border-slate-300 hover:bg-[#F8F9FB] disabled:opacity-50"
         >
-          <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
-          {isAnalyzing ? "Đang phân tích..." : "Đọc thể lệ và tìm chỗ cần làm rõ"}
+          <Sparkles className="h-3.5 w-3.5 text-[#D82D8B]" />
+          {isAnalyzing ? "Đang đọc…" : "Đọc bằng AI"}
         </button>
       </div>
 
-      {/* Editable Vietnamese T&C Box */}
-      <div className="p-4">
-        <textarea
-          aria-label="Thể lệ khách hàng đọc"
-          aria-describedby="policy-data-notice"
-          value={promiseText}
-          onChange={(e) => onPromiseTextChange(e.target.value)}
-          rows={4}
-          placeholder="Ví dụ: Hoàn 20.000đ cho đơn đầu tiên từ 200.000đ..."
-          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-        />
-        <p id="policy-data-notice" className="mt-1 text-xs text-slate-600">
-          Chỉ nhập nội dung công khai hoặc giả lập. Khi bật AI, văn bản có thể được gửi đến nhà cung cấp AI.
-        </p>
+      {/* Editor Body */}
+      <div className="space-y-3 p-4 sm:px-5">
+        <div>
+          <textarea
+            aria-label="Thể lệ khuyến mãi bằng tiếng Việt"
+            aria-describedby="policy-data-notice"
+            value={promiseText}
+            onChange={(e) => onPromiseTextChange(e.target.value)}
+            rows={3}
+            placeholder="Dán hoặc nhập thể lệ khuyến mãi bằng tiếng Việt…"
+            className="w-full resize-y rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] transition focus:border-[#111827] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#111827]/10"
+          />
 
-        {/* 3-Color Semantic Coverage Map */}
-        {clauseCoverage.length > 0 && (
-          <div className="mt-3.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Cách hệ thống đọc từng điều khoản
+          {/* Quick AI Sample Chips */}
+          {onSelectQuickSample && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[#94A3B8]">
+                Thử nhanh:
               </span>
-              <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-medium">
-                <span className="inline-flex items-center gap-1 text-emerald-800">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Đã ghi nhận điều kiện
+              {QUICK_AI_SAMPLES.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  onClick={() => onSelectQuickSample(sample)}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#E6E8EC] bg-white px-2 py-1 text-[11px] font-medium text-[#475569] transition hover:border-[#D82D8B]/40 hover:bg-[#FDF2F8]/40 hover:text-[#0F172A]"
+                >
+                  {sample.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <p id="policy-data-notice" className="mt-1.5 text-[11px] text-[#94A3B8]">
+            Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập (không nhập dữ liệu cá nhân).
+          </p>
+        </div>
+
+        {/* 3-Color Pastel Semantic Coverage Map */}
+        {clauseCoverage.length > 0 && (
+          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB]/70 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-medium text-[#475569]">
+                Mức độ phủ ngữ nghĩa
+              </span>
+              <div className="flex items-center gap-3 text-[#475569]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                  Đã hiểu
                 </span>
-                <span className="inline-flex items-center gap-1 text-amber-800">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" /> Mơ hồ cần chốt
-                </span>
-                <span className="inline-flex items-center gap-1 text-orange-800">
-                  <span className="h-2 w-2 rounded-full bg-orange-500" /> Điều khoản ngoài cấu hình
+                {showAmbiguousLegend && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                    Cần chốt
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" />
+                  Ngoài cấu hình
                 </span>
               </div>
             </div>
 
-            <div className="space-y-1 text-sm leading-7">{renderHighlightedText()}</div>
+            <div className="leading-7">{renderHighlightedText()}</div>
 
             {activeClause && (
-              <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs">
-                {activeClause.warning_note && <p className="text-orange-800">{activeClause.warning_note}</p>}
-                <details>
-                  <summary className="cursor-pointer font-semibold text-slate-700">Chi tiết kỹ thuật cho Kỹ sư</summary>
-                  <p className="mt-2 font-mono text-slate-700">
-                    {activeClause.clause_id} · {activeClause.tier}{compilerEngine ? ` · ${compilerEngine}` : ""}
+              <div className="mt-2.5 rounded-lg border border-[#E6E8EC] bg-white p-2.5 text-xs">
+                {activeClauseEffectiveTier !== "FORMALIZED" &&
+                activeClause.warning_note ? (
+                  <p className="font-medium text-[#B45309]">
+                    {activeClause.warning_note}
                   </p>
-                {activeClause.formal_summary && (
-                  <p className="mt-1 font-mono text-emerald-700">
-                    Quy tắc đối chiếu: {activeClause.formal_summary}
-                  </p>
-                )}
-                {activeClause.mapped_paths && activeClause.mapped_paths.length > 0 && (
-                  <p className="mt-1 text-slate-500">
-                    Ánh xạ trường: <code className="font-mono">{activeClause.mapped_paths.join(", ")}</code>
+                ) : (
+                  <p className="text-[#475569]">
+                    Mệnh đề này đã được ánh xạ vào bộ kiểm chứng.
                   </p>
                 )}
+                <details className="mt-1.5 text-[11px] text-[#475569]">
+                  <summary className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#475569] hover:text-[#0F172A]">
+                    <ChevronRight className="h-3 w-3" />
+                    Chi tiết ánh xạ kỹ thuật
+                  </summary>
+                  <div className="mt-1.5 space-y-1 font-mono text-[11px] text-[#475569]">
+                    <div>
+                      {activeClause.clause_id} · {activeClauseEffectiveTier}
+                    </div>
+                    {activeClause.formal_summary && (
+                      <div className="text-[#047857]">
+                        {activeClause.formal_summary}
+                      </div>
+                    )}
+                    {activeClause.mapped_paths &&
+                      activeClause.mapped_paths.length > 0 && (
+                        <div>{activeClause.mapped_paths.join(", ")}</div>
+                      )}
+                  </div>
                 </details>
               </div>
             )}
           </div>
         )}
 
-        {/* Interactive Solver-Backed Ambiguity Cards (`P4.3`) */}
+        {/* Interactive Solver-Backed Ambiguity Cards */}
         {ambiguityQuestions.length > 0 && (
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800">
-              <HelpCircle className="h-4 w-4 text-amber-600" />
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
+              <HelpCircle className="h-3.5 w-3.5 shrink-0" />
               <span>
-                Phát hiện {ambiguityQuestions.length} điều kiện cần làm rõ để tính đúng tiền
+                Cần chốt {ambiguityQuestions.length} điều kiện mơ hồ để tính đúng tiền
               </span>
             </div>
 
@@ -206,23 +326,24 @@ export function PolicyEditor3Color({
               return (
                 <div
                   key={q.ambiguity_id}
-                  className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3.5 transition"
+                  className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-bold text-slate-900">{q.question_vi}</p>
+                    <p className="text-xs font-semibold leading-relaxed text-[#0F172A]">
+                      {q.question_vi}
+                    </p>
                     {currentChoice ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-medium text-[#047857]">
                         <CheckCircle2 className="h-3 w-3" /> Đã chốt {currentChoice}
                       </span>
                     ) : (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                        <AlertTriangle className="h-3 w-3" /> Cần xác nhận
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
+                        <AlertTriangle className="h-3 w-3" /> Chưa chốt
                       </span>
                     )}
                   </div>
 
-                  <p className="mt-1.5 rounded-md bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 ring-1 ring-amber-200">
-                    <Sparkles className="mr-1 inline h-3 w-3 text-amber-600" />
+                  <p className="mt-1.5 rounded-md border border-[#FDE68A]/70 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-[#475569]">
                     {q.concrete_scenario_vi}
                   </p>
 
@@ -238,20 +359,23 @@ export function PolicyEditor3Color({
                           disabled={isResolving}
                           className={`flex flex-col justify-between rounded-lg border p-2.5 text-left text-xs transition disabled:opacity-60 ${
                             chosen
-                              ? "border-slate-900 bg-slate-900 text-white shadow-sm"
-                              : "border-amber-300 bg-white text-slate-800 hover:border-slate-500"
+                              ? "border-[#111827] bg-[#111827] text-white"
+                              : "border-[#E6E8EC] bg-white text-[#0F172A] hover:border-[#111827]/40"
                           }`}
                         >
-                          <span className="font-semibold">
-                            Phương án {optKey}: {opt.label_vi}
+                          <span className="font-medium leading-snug">
+                            <span className="font-semibold">Cách {optKey}:</span>{" "}
+                            {opt.label_vi}
                           </span>
-                          {opt.payout_in_example_vnd != null && <span
-                            className={`mt-1.5 inline-block font-mono text-[11px] font-bold ${
-                              chosen ? "text-emerald-300" : "text-emerald-700"
-                            }`}
-                          >
-                            Ví dụ trên nhận {formatVnd(opt.payout_in_example_vnd)}
-                          </span>}
+                          {opt.payout_in_example_vnd != null && (
+                            <span
+                              className={`mt-1.5 font-mono text-[11px] font-semibold tabular-nums ${
+                                chosen ? "text-emerald-300" : "text-[#047857]"
+                              }`}
+                            >
+                              Ví dụ nhận {formatVnd(opt.payout_in_example_vnd)}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -262,6 +386,6 @@ export function PolicyEditor3Color({
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

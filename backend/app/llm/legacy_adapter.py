@@ -9,6 +9,8 @@ transparent field-by-field audit log and unrecognized-key warnings.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -178,16 +180,60 @@ def build_legacy_config_samples() -> list[LegacyConfigSample]:
     ]
 
 
-def _to_int(val: object, default: int = 0) -> int:
+_INT_STRING_RE = re.compile(r"^[+-]?\d+$")
+
+
+def _to_int(val: object, default: int = 0, *, field_name: str | None = None) -> int:
+    """Strictly parse an integer field; raise `ValueError` on present but malformed values."""
+    if val is None:
+        return default
+    label = f" `{field_name}`" if field_name else ""
     if isinstance(val, bool):
-        return int(val)
+        raise ValueError(f"Trường số{label} không chấp nhận giá trị boolean: {val!r}.")
     if isinstance(val, int):
         return val
     if isinstance(val, float):
+        if not math.isfinite(val):
+            raise ValueError(f"Trường số{label} chứa số không hợp lệ: {val!r}.")
         return int(round(val))
-    if isinstance(val, str) and val.strip().lstrip("-").isdigit():
-        return int(val.strip())
-    return default
+    if isinstance(val, str):
+        cleaned = val.strip()
+        if not cleaned:
+            return default
+        if _INT_STRING_RE.fullmatch(cleaned):
+            return int(cleaned)
+        raise ValueError(
+            f"Trường số{label} chứa chuỗi không thể chuyển thành số nguyên hợp lệ: {val!r}."
+        )
+    raise ValueError(f"Trường số{label} có kiểu dữ liệu không hợp lệ: {val!r}.")
+
+
+def _to_float(val: object, *, field_name: str | None = None) -> float | None:
+    """Strictly parse a numeric rate field; return None only when absent/empty."""
+    if val is None:
+        return None
+    label = f" `{field_name}`" if field_name else ""
+    if isinstance(val, bool):
+        raise ValueError(f"Trường tỷ lệ{label} không chấp nhận giá trị boolean: {val!r}.")
+    if isinstance(val, (int, float)):
+        fval = float(val)
+        if not math.isfinite(fval):
+            raise ValueError(f"Trường tỷ lệ{label} chứa số không hợp lệ: {val!r}.")
+        return fval
+    if isinstance(val, str):
+        cleaned = val.strip()
+        if not cleaned:
+            return None
+        try:
+            fval = float(cleaned)
+        except ValueError as exc:
+            raise ValueError(
+                f"Trường tỷ lệ{label} chứa chuỗi không thể chuyển thành số hợp lệ: {val!r}."
+            ) from exc
+        if not math.isfinite(fval):
+            raise ValueError(f"Trường tỷ lệ{label} chứa số không hợp lệ: {val!r}.")
+        return fval
+    raise ValueError(f"Trường tỷ lệ{label} có kiểu dữ liệu không hợp lệ: {val!r}.")
 
 
 def _to_bool(val: object, default: bool = False) -> bool:
@@ -287,7 +333,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
             )
 
     if "kycLevelRequired" in flat:
-        lvl = _to_int(flat["kycLevelRequired"], 0)
+        lvl = _to_int(flat["kycLevelRequired"], 0, field_name="kycLevelRequired")
         el.require_kyc = lvl >= 1
         mark(
             "kycLevelRequired",
@@ -329,7 +375,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
     # Threshold & comparison op & basis
     for min_k in ("minTransAmt", "minOrderValue", "minSpend", "minAmount"):
         if min_k in flat:
-            el.min_amount = max(0, _to_int(flat[min_k], 0))
+            el.min_amount = max(0, _to_int(flat[min_k], 0, field_name=min_k))
             mark(
                 min_k,
                 flat[min_k],
@@ -446,7 +492,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
 
     # Time window
     if "activeStartHour" in flat:
-        sh = max(0, min(23, _to_int(flat["activeStartHour"], 0)))
+        sh = max(0, min(23, _to_int(flat["activeStartHour"], 0, field_name="activeStartHour")))
         el.daily_window_start_minute = sh * 60
         mark(
             "activeStartHour",
@@ -456,7 +502,7 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
             f"Giờ bắt đầu {sh:02d}:00 -> phút {el.daily_window_start_minute}",
         )
     if "activeEndHour" in flat:
-        eh = max(0, min(24, _to_int(flat["activeEndHour"], 24)))
+        eh = max(0, min(24, _to_int(flat["activeEndHour"], 24, field_name="activeEndHour")))
         if eh == 24:
             el.daily_window_end_minute = 1439
             el.end_minute_inclusive = True
@@ -491,38 +537,41 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
         consumed.add("rewardType")
 
     has_positive_rate = False
-    if "cashbackRate" in flat and isinstance(flat["cashbackRate"], (int, float)) and not isinstance(flat["cashbackRate"], bool):
-        raw_rate = float(flat["cashbackRate"])
-        # Disambiguate cleanly:
-        # - 0 < raw_rate < 1.0  -> decimal ratio (e.g. 0.10 -> 10% = 1000 bps)
-        # - 1.0 <= raw_rate <= 100.0 -> percentage (e.g. 1 -> 1% = 100 bps, 10 -> 10% = 1000 bps)
-        # - raw_rate > 100.0 -> basis points directly (e.g. 1000 -> 1000 bps)
-        if 0.0 < raw_rate < 1.0:
-            bps = int(round(raw_rate * 10_000))
-        elif 1.0 <= raw_rate <= 100.0:
-            bps = int(round(raw_rate * 100))
-        elif raw_rate > 100.0:
-            bps = int(round(raw_rate))
-        else:
-            bps = 0
-        if bps > 0:
-            has_positive_rate = True
-            rw.reward_type = RewardType.PERCENTAGE
-            rw.rate_bps = max(0, min(10_000, bps))
-            rw.rounding_mode = RoundingMode.FLOOR
-            mark(
-                "cashbackRate",
-                flat["cashbackRate"],
-                "reward.rate_bps",
-                rw.rate_bps,
-                f"Chuyển đổi tỷ lệ sang số nguyên {rw.rate_bps} basis points ({rw.rate_bps / 100:g}%)",
-            )
-        else:
+    if "cashbackRate" in flat:
+        raw_rate = _to_float(flat["cashbackRate"], field_name="cashbackRate")
+        if raw_rate is None:
             consumed.add("cashbackRate")
+        else:
+            # Disambiguate cleanly:
+            # - 0 < raw_rate < 1.0  -> decimal ratio (e.g. 0.10 -> 10% = 1000 bps)
+            # - 1.0 <= raw_rate <= 100.0 -> percentage (e.g. 1 -> 1% = 100 bps, 10 -> 10% = 1000 bps)
+            # - raw_rate > 100.0 -> basis points directly (e.g. 1000 -> 1000 bps)
+            if 0.0 < raw_rate < 1.0:
+                bps = int(round(raw_rate * 10_000))
+            elif 1.0 <= raw_rate <= 100.0:
+                bps = int(round(raw_rate * 100))
+            elif raw_rate > 100.0:
+                bps = int(round(raw_rate))
+            else:
+                bps = 0
+            if bps > 0:
+                has_positive_rate = True
+                rw.reward_type = RewardType.PERCENTAGE
+                rw.rate_bps = max(0, min(10_000, bps))
+                rw.rounding_mode = RoundingMode.FLOOR
+                mark(
+                    "cashbackRate",
+                    flat["cashbackRate"],
+                    "reward.rate_bps",
+                    rw.rate_bps,
+                    f"Chuyển đổi tỷ lệ sang số nguyên {rw.rate_bps} basis points ({rw.rate_bps / 100:g}%)",
+                )
+            else:
+                consumed.add("cashbackRate")
 
     for fix_k in ("cashbackAmount", "fixedCashback", "discountAmount"):
         if fix_k in flat:
-            parsed_fix = max(0, _to_int(flat[fix_k], 0))
+            parsed_fix = max(0, _to_int(flat[fix_k], 0, field_name=fix_k))
             # NEVER let a placeholder `cashbackAmount: 0` overwrite a configured `cashbackRate > 0`!
             if has_positive_rate and parsed_fix == 0 and explicit_reward_type != "FIXED":
                 consumed.add(fix_k)
@@ -540,10 +589,14 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
 
     for cap_tx_k in ("maxCashbackPerTx", "maxCap", "perTxCap"):
         if cap_tx_k in flat:
-            rw.per_tx_cap = max(0, _to_int(flat[cap_tx_k], 0))
+            raw_cap = flat[cap_tx_k]
+            if raw_cap is None or (isinstance(raw_cap, str) and not raw_cap.strip()):
+                rw.per_tx_cap = None
+            else:
+                rw.per_tx_cap = max(0, _to_int(raw_cap, 0, field_name=cap_tx_k))
             mark(
                 cap_tx_k,
-                flat[cap_tx_k],
+                raw_cap,
                 "reward.per_tx_cap",
                 rw.per_tx_cap,
                 "Trần hoàn tiền tối đa mỗi đơn (VNĐ)",
@@ -553,10 +606,15 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
     # Caps & Clawback
     for d_k in ("dailyLimitPerUser", "dailyQuotaPerUser"):
         if d_k in flat:
-            cp.max_uses_per_day = max(1, min(20, _to_int(flat[d_k], 1)))
+            raw_d = flat[d_k]
+            cp.max_uses_per_day = (
+                None
+                if raw_d is None or (isinstance(raw_d, str) and not raw_d.strip())
+                else max(1, min(20, _to_int(raw_d, 1, field_name=d_k)))
+            )
             mark(
                 d_k,
-                flat[d_k],
+                raw_d,
                 "caps_and_lifecycle.max_uses_per_day",
                 cp.max_uses_per_day,
                 "Giới hạn lượt/ngày/khách",
@@ -567,7 +625,9 @@ def adapt_foreign_config_json(raw_payload: dict[str, object]) -> LegacyConfigImp
         if c_k in flat:
             raw_q = flat[c_k]
             cp.max_uses_campaign = (
-                None if raw_q is None else max(1, min(50, _to_int(raw_q, 1)))
+                None
+                if raw_q is None or (isinstance(raw_q, str) and not raw_q.strip())
+                else max(1, min(50, _to_int(raw_q, 1, field_name=c_k)))
             )
             mark(
                 c_k,

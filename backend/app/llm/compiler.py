@@ -77,7 +77,7 @@ _MARKED_MONEY = (
 _MONEY_END = r"(?!\w|[.,]\d|\s*[:%])"
 _MONEY_CAPTURE = rf"({_MARKED_MONEY}|\d{{4,}}){_MONEY_END}"
 _REWARD_FIXED_RE = re.compile(
-    rf"(?:hoàn|tặng|giảm|bớt)(?:\s+ngay|\s+tiền)?\s+{_MONEY_CAPTURE}", re.I
+    rf"(?:hoàn|tặng|giảm|bớt)(?:\s+(?:ngay|tiền|thêm|trực\s+tiếp))?\s+{_MONEY_CAPTURE}", re.I
 )
 
 
@@ -236,10 +236,22 @@ _NON_REWARD_PERCENT = re.compile(
 _TIER_COUNTS = {"hai": 2, "ba": 3, "bốn": 4, "năm": 5, "sáu": 6, "bảy": 7, "tám": 8, "chín": 9, "mười": 10}
 _TIER_LIST = re.compile(r"\b(?:(\d{1,2}|" + "|".join(_TIER_COUNTS) + r")\s+)?bậc\s*:", re.I)
 _PER_ORDER_CAP = re.compile(
-    rf"\b(?:tối\s+đa|cao\s+nhất|trần|không\s+quá|max)\s+{_MONEY_CAPTURE}(?!\w)",
+    rf"\b(?:tối\s+đa|cao\s+nhất|trần|không\s+(?:vượt\s+)?quá|max)"
+    rf"(?:\s+(?:tiền\s+)?(?:hoàn|thưởng|giảm|ưu\s+đãi))?"
+    rf"(?:\s+(?:(?:cho|trên|của)\s+)?(?:(?:mỗi|một|1)\s+)?(?:đơn(?:\s+hàng)?|giao\s+dịch))?"
+    rf"(?:\s+(?:là|không\s+(?:vượt\s+)?quá))?\s+{_MONEY_CAPTURE}(?!\w)",
     re.I,
 )
-_REWARD_CONTEXT = re.compile(r"\b(?:hoàn|giảm|tặng|bớt|ưu đãi|chiết khấu)\b", re.I)
+_TOTAL_USER_CAP_RE = re.compile(
+    rf"tổng\s+(?:tiền\s+|mức\s+)?(?:hoàn|thưởng|giảm|ưu\s+đãi)(?:\s+tích\s+lũy)?"
+    rf"(?:"
+    rf"\s+(?:tối\s+đa|cao\s+nhất)(?:\s+(?:cho|trên|của)\s+(?:mỗi\s+)?khách(?:\s+hàng)?)?"
+    rf"(?:\s+(?:là|không\s+(?:vượt\s+)?quá))?"
+    rf"|(?:\s+(?:cho|trên|của)\s+(?:mỗi\s+)?khách(?:\s+hàng)?)?\s+không\s+(?:vượt\s+)?quá"
+    rf")\s+{_MONEY_CAPTURE}",
+    re.I,
+)
+_REWARD_CONTEXT = re.compile(r"\b(?:hoàn|giảm|tặng|bớt|thưởng|ưu đãi|chiết khấu)\b", re.I)
 _TOTAL_CAP_CONTEXT = re.compile(
     r"\b(?:tổng(?:\s+tiền)?|cộng\s+dồn|ngân\s+sách|tích\s+lũy)\b", re.I
 )
@@ -249,9 +261,150 @@ _NON_ORDER_CAP_SCOPE = re.compile(
     re.I,
 )
 
+FIXED_REWARD_CAP_CONTRADICTION_WARNING = (
+    "Phát hiện mâu thuẫn nội tại trong thể lệ: mức thưởng cố định cao hơn mức trần tối đa "
+    "mỗi giao dịch — cần Marketing/Pháp chế chốt lại trước khi phát hành."
+)
+FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING = (
+    "Phát hiện mâu thuẫn nội tại trong thể lệ: mức thưởng cố định cao hơn mức trần tổng "
+    "tiền thưởng tối đa của khách hàng — cần Marketing/Pháp chế chốt lại trước khi phát hành."
+)
+
 
 def _reading_text(text: str) -> str:
     return _SHORTHAND_WORD.sub(lambda m: _SHORTHAND[m.group().lower()], text)
+
+
+def _extract_per_order_caps(
+    clauses: list[ClauseCoverageItem],
+    *,
+    skip_clause_ids: set[str] | None = None,
+) -> list[tuple[int, ClauseCoverageItem]]:
+    """Extract explicit per-order monetary cap amounts and their source clauses."""
+    found: list[tuple[int, ClauseCoverageItem]] = []
+    for clause in clauses:
+        if skip_clause_ids and clause.clause_id in skip_clause_ids:
+            continue
+        text = _reading_text(clause.text)
+        if _TIER_LIST.search(text):
+            continue
+        for match in _PER_ORDER_CAP.finditer(text):
+            prefix = text[: match.start()]
+            if _TOTAL_CAP_CONTEXT.search(prefix) or _NON_ORDER_CAP_SCOPE.match(
+                text[match.end() :]
+            ):
+                continue
+            if not _REWARD_CONTEXT.search(prefix) and prefix.strip(" ,:"):
+                continue
+            if (amount := parse_vnd_amount(match.group(1))) is not None:
+                found.append((amount, clause))
+    return found
+
+
+def detect_fixed_reward_cap_contradiction(spec: CampaignSpec) -> str | None:
+    """Detect internal contradiction where a FIXED payout exceeds a stated per-tx or total cap."""
+    reward = spec.reward
+    total_cap = spec.caps_and_lifecycle.max_total_reward_per_user
+    if reward.reward_type == RewardType.FIXED:
+        if reward.per_tx_cap is not None and reward.fixed_amount > reward.per_tx_cap:
+            return FIXED_REWARD_CAP_CONTRADICTION_WARNING
+        if total_cap is not None and reward.fixed_amount > total_cap:
+            return FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING
+    elif reward.reward_type == RewardType.TIERED:
+        for bracket in reward.tiers:
+            if bracket.tier_reward_type != "FIXED":
+                continue
+            if (
+                (reward.per_tx_cap is not None and bracket.fixed_amount > reward.per_tx_cap)
+                or (bracket.tier_cap is not None and bracket.fixed_amount > bracket.tier_cap)
+            ):
+                return FIXED_REWARD_CAP_CONTRADICTION_WARNING
+            if total_cap is not None and bracket.fixed_amount > total_cap:
+                return FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING
+    return None
+
+
+def conflicting_fixed_reward_and_cap(
+    clauses: list[ClauseCoverageItem],
+) -> tuple[int, int, ClauseCoverageItem] | None:
+    """Detect source prose stating a FIXED reward strictly higher than a stated per-order cap."""
+    full_text = " ".join(_reading_text(cl.text) for cl in clauses)
+    if not full_text.strip() or _REWARD_PCT_RE.search(full_text) or _TIER_LIST.search(full_text):
+        return None
+    tier_hits = re.findall(
+        rf"\bđơn\s+(?:từ|trên)\s+{_MONEY_CAPTURE}\s*(?:hoàn|tặng|giảm|bớt)\s+",
+        full_text,
+        re.I,
+    )
+    if len(tier_hits) >= 2:
+        return None
+    fixed_amounts = [
+        amt
+        for match in _REWARD_FIXED_RE.finditer(full_text)
+        if (amt := parse_vnd_amount(match.group(1))) is not None
+    ]
+    if not fixed_amounts:
+        return None
+    fixed_amt = fixed_amounts[0]
+    for cap_amt, cap_clause in _extract_per_order_caps(clauses):
+        if fixed_amt > cap_amt:
+            return fixed_amt, cap_amt, cap_clause
+    return None
+
+
+def _apply_monetary_contradiction_guard(spec: CampaignSpec) -> CampaignSpec:
+    """Mark clauses involved in a FIXED/TIERED vs cap contradiction as UNMODELED."""
+    warning = detect_fixed_reward_cap_contradiction(spec)
+    if warning is None:
+        return spec
+
+    clauses = list(spec.clause_coverage)
+    unmodeled = list(spec.unmodeled_clauses)
+    is_total_cap = warning == FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING
+
+    target_indices: list[int] = []
+    for i, cl in enumerate(clauses):
+        text = _reading_text(cl.text)
+        if is_total_cap:
+            if _TOTAL_USER_CAP_RE.search(text) or _TOTAL_CAP_CONTEXT.search(text):
+                target_indices.append(i)
+        elif _PER_ORDER_CAP.search(text) and not _TOTAL_CAP_CONTEXT.search(text):
+            target_indices.append(i)
+
+    if not target_indices and clauses:
+        reward_idx = next(
+            (
+                i
+                for i, cl in enumerate(clauses)
+                if _REWARD_FIXED_RE.search(_reading_text(cl.text))
+                or _REWARD_CONTEXT.search(_reading_text(cl.text))
+            ),
+            len(clauses) - 1,
+        )
+        target_indices.append(reward_idx)
+
+    for idx in target_indices:
+        cl = clauses[idx]
+        clauses[idx] = cl.model_copy(
+            update={
+                "tier": CoverageTier.UNMODELED,
+                "mapped_paths": [],
+                "formal_summary": "",
+                "warning_note": warning,
+            }
+        )
+        if cl.text not in unmodeled:
+            unmodeled.append(cl.text)
+
+    if not clauses and warning not in unmodeled:
+        unmodeled.append(warning)
+
+    return spec.model_copy(
+        update={
+            "clause_coverage": clauses,
+            "unmodeled_clauses": unmodeled,
+        }
+    )
 
 
 def conflicting_reward_caps(
@@ -280,14 +433,37 @@ def conflicting_reward_caps(
 
 
 def has_unresolved_source_conflict(spec: CampaignSpec) -> bool:
-    """Check preserved raw terms even when coverage came from an older client."""
+    """Check preserved raw terms and compiled formula for unresolved contradictions."""
+    if detect_fixed_reward_cap_contradiction(spec) is not None:
+        return True
     source = spec.source_text or ""
+    if not source.strip():
+        return False
     chosen = spec.source_conflict_resolutions
     if conflicting_customer_clause(source):
         required_choice = "A" if spec.eligibility.require_new_user else "B"
         if chosen.get("CONFLICT_USER_ELIGIBILITY") != required_choice:
             return True
     _, clauses = segment_vietnamese_clauses(source)
+    fixed_cap_conflict = conflicting_fixed_reward_and_cap(clauses)
+    if fixed_cap_conflict is not None:
+        fixed_amt, cap_amt, _ = fixed_cap_conflict
+        fixed_choice = chosen.get("CONFLICT_FIXED_REWARD_CAP")
+        if fixed_choice == "A":
+            if (
+                spec.reward.reward_type != RewardType.FIXED
+                or spec.reward.fixed_amount != fixed_amt
+                or (spec.reward.per_tx_cap is not None and spec.reward.per_tx_cap < fixed_amt)
+            ):
+                return True
+        elif fixed_choice == "B":
+            if (
+                spec.reward.reward_type != RewardType.FIXED
+                or spec.reward.fixed_amount != cap_amt
+            ):
+                return True
+        else:
+            return True
     caps = list(conflicting_reward_caps(clauses))
     if not caps:
         return False
@@ -428,6 +604,15 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             reward.tiers = unique_brackets
             elig.min_amount = unique_brackets[0].min_amount
             elig.threshold_op = unique_brackets[0].threshold_op
+            tier_clause_ids = {
+                cl.clause_id
+                for cl in clauses
+                if _TIER_LIST.search(_reading_text(cl.text))
+                or bool(tier_pair_re.search(_reading_text(cl.text)))
+            }
+            tier_global_caps = _extract_per_order_caps(clauses, skip_clause_ids=tier_clause_ids)
+            if tier_global_caps:
+                reward.per_tx_cap = tier_global_caps[0][0]
 
     thresh_m: re.Match[str] | None = None
     if reward.reward_type != RewardType.TIERED:
@@ -438,7 +623,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             pct_val = float(pct_m.group(1).replace(",", "."))
             reward.rate_bps = min(10_000, max(0, int(round(pct_val * 100))))
             cap_m = re.search(
-                rf"(?:tối\s+đa|cao\s+nhất|trần|không\s+quá|đến)\s+{_MONEY_CAPTURE}",
+                rf"(?:tối\s+đa|cao\s+nhất|trần|không\s+(?:vượt\s+)?quá|đến)\s+{_MONEY_CAPTURE}",
                 nfc_text[pct_m.end() :],
                 re.IGNORECASE,
             ) or re.search(rf"tối\s+đa\s+{_MONEY_CAPTURE}", nfc_text, re.IGNORECASE)
@@ -446,6 +631,10 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                 parsed_cap = parse_vnd_amount(cap_m.group(1))
                 if parsed_cap is not None:
                     reward.per_tx_cap = parsed_cap
+            if reward.per_tx_cap is None:
+                pct_caps = _extract_per_order_caps(clauses)
+                if pct_caps:
+                    reward.per_tx_cap = pct_caps[0][0]
         else:
             reward.reward_type = RewardType.FIXED
             rew_m = _REWARD_FIXED_RE.search(nfc_text)
@@ -462,6 +651,10 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
                     parsed_fcap = parse_vnd_amount(fixed_cap_m.group(1))
                     if parsed_fcap is not None:
                         reward.per_tx_cap = parsed_fcap
+                if reward.per_tx_cap is None:
+                    fixed_caps = _extract_per_order_caps(clauses)
+                    if fixed_caps:
+                        reward.per_tx_cap = fixed_caps[0][0]
 
         thresh_m = re.search(
             rf"(?:đạt\s+từ|giá\s+trị\s+từ|đơn\s+(?:hàng\s+)?từ|mua\s+từ|từ\s+mức"
@@ -718,11 +911,7 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             raw_cap = next(group for group in camp_cap_m.groups() if group is not None)
             caps.max_uses_campaign = min(50, max(1, int(raw_cap)))
 
-    total_user_cap_m = re.search(
-        rf"tổng\s+tiền\s+hoàn(?:\s+tích\s+lũy)?\s+tối\s+đa\s+{_MONEY_CAPTURE}",
-        nfc_text,
-        re.IGNORECASE,
-    )
+    total_user_cap_m = _TOTAL_USER_CAP_RE.search(nfc_text)
     if total_user_cap_m:
         parsed_tot = parse_vnd_amount(total_user_cap_m.group(1))
         if parsed_tot is not None:
@@ -910,15 +1099,17 @@ def compile_deterministic_vi(raw_text: str, campaign_id: str = "compiled-vi") ->
             )
         )
 
-    return CampaignSpec(
-        campaign_id=campaign_id,
-        campaign_name="Chiến dịch biên dịch từ Thể lệ",
-        source_text=source,
-        eligibility=elig,
-        reward=reward,
-        caps_and_lifecycle=caps,
-        clause_coverage=enriched_clauses,
-        unmodeled_clauses=unmodeled,
+    return _apply_monetary_contradiction_guard(
+        CampaignSpec(
+            campaign_id=campaign_id,
+            campaign_name="Chiến dịch biên dịch từ Thể lệ",
+            source_text=source,
+            eligibility=elig,
+            reward=reward,
+            caps_and_lifecycle=caps,
+            clause_coverage=enriched_clauses,
+            unmodeled_clauses=unmodeled,
+        )
     )
 
 
@@ -1012,15 +1203,17 @@ class VietnamesePromoCompiler:
                         merged_clauses.append(
                             cl.model_copy(update={"mapped_paths": paths, "formal_summary": summ})
                         )
-            compiled = CampaignSpec(
-                campaign_id=campaign_id,
-                campaign_name=llm_core.campaign_name,
-                source_text=nfc_text,
-                eligibility=llm_core.eligibility,
-                reward=llm_core.reward,
-                caps_and_lifecycle=llm_core.caps_and_lifecycle,
-                clause_coverage=merged_clauses,
-                unmodeled_clauses=merged_unmodeled,
+            compiled = _apply_monetary_contradiction_guard(
+                CampaignSpec(
+                    campaign_id=campaign_id,
+                    campaign_name=llm_core.campaign_name,
+                    source_text=nfc_text,
+                    eligibility=llm_core.eligibility,
+                    reward=llm_core.reward,
+                    caps_and_lifecycle=llm_core.caps_and_lifecycle,
+                    clause_coverage=merged_clauses,
+                    unmodeled_clauses=merged_unmodeled,
+                )
             )
             return compiled, provider_name
         except LLMProviderError:

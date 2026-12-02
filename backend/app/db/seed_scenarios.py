@@ -68,7 +68,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "giá trị còn lại."
             ),
             config_summary_vi=(
-                "Cấu hình khớp 1-1: FIRST_SUCCESSFUL_TX >= 200.000đ, RECOMPUTE_ON_REMAINING."
+                "Cấu hình khớp 1-1: chỉ xét đơn thanh toán thành công đầu tiên từ 200.000đ trở lên "
+                "và tính lại ưu đãi trên giá trị đơn còn lại khi hoàn/trả hàng."
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S01_promise",
@@ -111,8 +112,9 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "100.000đ tại Siêu thị hoặc Ẩm thực bằng Ví. Tối đa 1 lần toàn chương trình."
             ),
             config_summary_vi=(
-                "Biểu diễn khác nhau nhưng tương đương toán học: FIRST_QUALIFYING vs "
-                "ALL_QUALIFYING + max_uses_campaign=1 (cùng CONSUME_ON_PAID_NO_RESTORE)."
+                "Cách cấu hình khác nhau nhưng tương đương toán học: xét đơn đầu tiên đạt đủ điều kiện "
+                "khớp hoàn toàn với mở cho mọi đơn đủ điều kiện kèm trần 1 lượt toàn chương trình "
+                "(cùng tiêu thụ lượt ngay khi thanh toán, không hoàn lượt)."
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S02_promise",
@@ -209,9 +211,9 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "200.000đ."
             ),
             config_summary_vi=(
-                "Cấu hình gán nhầm FIRST_ATTEMPTED_TX thay vì FIRST_SUCCESSFUL_TX -> khách tạo "
-                "đơn đầu bị hủy rồi đặt lại bị hụt thưởng; đơn đầu tạo trước nhưng trả sau "
-                "có thể nhận thưởng sai khi đơn thanh toán sớm hơn dưới ngưỡng."
+                "Cấu hình gán nhầm sang chỉ xét đơn khởi tạo đầu tiên (kể cả đơn hủy) thay vì đơn "
+                "thanh toán thành công đầu tiên -> khách tạo đơn đầu bị hủy rồi đặt lại bị hụt thưởng; "
+                "đơn đầu tạo trước nhưng trả sau có thể nhận thưởng sai khi đơn thanh toán sớm hơn dưới ngưỡng."
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S04_promise",
@@ -242,7 +244,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "Hoàn ngay 25.000đ cho hóa đơn mua sắm có giá trị từ 200.000đ trở lên."
             ),
             config_summary_vi=(
-                "Nhân viên cấu hình GT (>) thay vì GTE (>=) -> mua đúng 200.000đ nhận 0đ!"
+                "Nhân viên cấu hình lớn hơn hẳn (>) thay vì từ mức ngưỡng trở lên (>=) "
+                "-> khách mua đúng 200.000đ bị nhận 0đ!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S05_promise",
@@ -271,7 +274,10 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "Hoàn 30.000đ cho đơn hàng có tổng giá trị sản phẩm (trước khi trừ mã giảm giá "
                 "của cửa hàng) đạt từ 300.000đ."
             ),
-            config_summary_vi="Cấu hình xét ngưỡng theo NET_EXCL_SHIPPING thay vì GROSS.",
+            config_summary_vi=(
+                "Cấu hình xét ngưỡng theo tiền hàng thực trả sau mã giảm giá (chưa gồm phí giao hàng) "
+                "thay vì tổng tiền hàng gốc."
+            ),
             promise_spec=CampaignSpec(
                 campaign_id="S06_promise",
                 eligibility=EligibilityRule(min_amount=300_000, threshold_basis=AmountBasis.GROSS),
@@ -302,7 +308,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "cho đơn từ 150.000đ."
             ),
             config_summary_vi=(
-                "Cấu hình đặt end_day_inclusive = False khiến giao dịch ngày 5 bị rớt hết."
+                "Cấu hình tắt tùy chọn tính trọn ngày kết thúc (dừng lúc 00:00 đầu ngày thứ 5) "
+                "khiến toàn bộ giao dịch trong ngày 5 bị rớt ưu đãi."
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S07_promise",
@@ -339,8 +346,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "mức còn dư)."
             ),
             config_summary_vi=(
-                "Cấu hình đặt REJECT_IF_EXCEEDS thay vì CLIP -> đơn 1 nhận 30k, đơn 2 lẽ ra nhận "
-                "nốt 20k nhưng bị trả 0đ!"
+                "Cấu hình chọn từ chối thưởng (0đ) khi vượt trần tổng thay vì chi phần hạn mức còn dư "
+                "-> đơn 1 nhận 30.000đ, đơn 2 lẽ ra nhận nốt 20.000đ nhưng bị trả 0đ!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S08_promise",
@@ -379,8 +386,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "Nếu đơn đầu dưới ngưỡng, ưu đãi kết thúc."
             ),
             config_summary_vi=(
-                "Nhân viên nhập FIRST_QUALIFYING (đơn đầu tiên đạt 200.000đ của mỗi khách) -> "
-                "Khách có đơn 1 = 150k/199k vẫn được hệ thống chi dư 20.000đ ở đơn 2 = 200k!"
+                "Nhân viên cấu hình mở cho đơn đầu tiên đạt đủ 200.000đ thay vì khóa đúng đơn thanh toán "
+                "thành công đầu tiên -> Khách có đơn 1 dưới 200.000đ vẫn được hệ thống chi dư 20.000đ ở đơn 2!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S09_promise",
@@ -413,8 +420,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "bộ đơn hàng làm giá trị đơn thực tế dưới 200.000đ, hệ thống thu hồi tiền hoàn."
             ),
             config_summary_vi=(
-                "Cấu hình chỉ gắn webhook thu hồi khi hoàn toàn bộ (CLAWBACK_FULL_REFUND_ONLY), "
-                "quên xử lý hoàn một phần -> Kẻ trục lợi mua 250k, hoàn 150k vẫn bỏ túi 50k!"
+                "Cấu hình chỉ gắn thu hồi thưởng khi hoàn đơn toàn bộ, bỏ sót hoàn tiền một phần "
+                "-> Kẻ trục lợi mua 250.000đ, hoàn lại 150.000đ vẫn bỏ túi 50.000đ!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S10_promise",
@@ -484,8 +491,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "Hoàn 15% tối đa 40.000đ cho giao dịch thanh toán bằng Ví Trả Sau từ 200.000đ."
             ),
             config_summary_vi=(
-                "Nhân viên nhập rate_bps=1500 nhưng để trống per_tx_cap=None -> một đơn 10 triệu "
-                "được hoàn tới 1.500.000đ!"
+                "Nhân viên nhập tỷ lệ hoàn 15% nhưng bỏ trống mức trần tối đa mỗi đơn "
+                "-> một đơn 10.000.000đ được hoàn tới 1.500.000đ!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S12_promise",
@@ -521,8 +528,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "thời gian diễn ra chương trình (đơn từ 100.000đ)."
             ),
             config_summary_vi=(
-                "Nhân viên nhập nhầm vào ô max_uses_per_day=1 và để max_uses_campaign=5 -> Sang "
-                "ngày hôm sau khách lại ăn thêm 30.000đ nữa!"
+                "Nhân viên đặt giới hạn 1 lượt/ngày nhưng mở tới 5 lượt toàn chương trình "
+                "-> Sang ngày hôm sau khách lại nhận thêm 30.000đ nữa!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S13_promise",
@@ -551,8 +558,9 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "30.000đ cho đơn từ 200.000đ."
             ),
             config_summary_vi=(
-                "Cấu hình xét theo PAID_TIME: khách đặt 12:58 trả 13:02 bị mất thưởng (Thất hứa), "
-                "nhưng khách đặt từ 11:50 đợi 12:01 bấm trả lại ăn thưởng sai thể lệ (Trục lợi)!"
+                "Cấu hình xét theo thời điểm hoàn tất thanh toán thay vì thời điểm tạo đơn: "
+                "khách đặt 12:58 trả 13:02 bị mất thưởng (Thất hứa), nhưng khách đặt từ 11:50 "
+                "đợi 12:01 bấm trả lại ăn thưởng sai thể lệ (Trục lợi)!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S14_promise",
@@ -589,8 +597,8 @@ def build_golden_seed_scenarios() -> list[GoldenSeedScenario]:
                 "đa 1 lần; nếu đơn đầu bị hoàn tiền toàn bộ sẽ được khôi phục lượt cho đơn sau)."
             ),
             config_summary_vi=(
-                "Cấu hình mở nhầm cho cả khách đã liên kết NH cũ (lọt thưởng sai đối tượng), đồng "
-                "thời đặt CONSUME_ON_PAID_NO_RESTORE làm khách hợp lệ bị hoàn đơn mất luôn lượt!"
+                "Cấu hình mở nhầm cho cả khách đã liên kết ngân hàng trước đó (lọt thưởng sai đối tượng), "
+                "đồng thời khóa lượt ngay khi thanh toán không hoàn lượt làm khách hợp lệ bị hoàn đơn mất luôn lượt!"
             ),
             promise_spec=CampaignSpec(
                 campaign_id="S15_promise",

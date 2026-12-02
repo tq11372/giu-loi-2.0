@@ -696,7 +696,8 @@
       "propertyNames": {
         "enum": [
           "CONFLICT_USER_ELIGIBILITY",
-          "CONFLICT_REWARD_CAP"
+          "CONFLICT_REWARD_CAP",
+          "CONFLICT_FIXED_REWARD_CAP"
         ]
       },
       "title": "Source Conflict Resolutions",

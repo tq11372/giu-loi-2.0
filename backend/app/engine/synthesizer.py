@@ -179,8 +179,18 @@ def _add_human_readability_soft_constraints(opt: z3.Optimize, world: SymbolicWor
         )
         opt.add_soft(tx.gross_amount >= world.ival(50_000), weight=6)
         opt.add_soft(tx.gross_amount <= world.ival(1_000_000), weight=6)
+        opt.add_soft(tx.gross_amount <= world.ival(300_000), weight=4)
 
         opt.add_soft(tx.disc_rem_1k == zero, weight=10)
+        opt.add_soft(
+            z3.Or(
+                tx.other_discount == zero,
+                tx.other_discount == world.ival(10_000),
+                tx.other_discount == world.ival(20_000),
+                tx.other_discount == world.ival(50_000),
+            ),
+            weight=12,
+        )
         opt.add_soft(tx.refund_rem_1k == zero, weight=10)
 
     # Prefer realistic chronological payment completion order when generating human witnesses
@@ -379,16 +389,72 @@ def verify_equivalence(
     )
 
 
+def _witness_cleanliness_score(witness: CounterexampleWitness) -> tuple[int, int, int, int, int]:
+    """Lower score = shorter, calmer, rounder witness for business stakeholders."""
+    non_success = sum(1 for tx in witness.transactions if tx.status != TxStatus.SUCCESS)
+    lagged = sum(1 for tx in witness.transactions if tx.payment_lag_minutes > 0)
+    non_round = sum(
+        int(tx.gross_amount % 10_000 != 0) + int(tx.other_discount % 10_000 != 0)
+        for tx in witness.transactions
+    )
+    total_gross = sum(tx.gross_amount for tx in witness.transactions)
+    return (len(witness.transactions), non_success, lagged, non_round, total_gross)
+
+
 def are_specs_distinguishable(
     spec_a: CampaignSpec,
     spec_b: CampaignSpec,
     max_horizon: int = 3,
+    optimize_timeout_ms: int = 350,
+    solver_timeout_ms: int = 1_500,
 ) -> CounterexampleWitness | None:
-    """Fast solver check returning one concrete witness if `spec_a` and `spec_b` differ."""
-    res = verify_equivalence(
-        promise_spec=spec_a,
-        config_spec=spec_b,
-        max_horizon=max_horizon,
-        optimize_timeout_ms=150,
-    )
-    return res.broken_promise_witness or res.promo_exploit_witness
+    """Return the shortest, cleanest concrete witness distinguishing `spec_a` from `spec_b`.
+
+    Stops immediately at the smallest horizon `k` where EITHER `spec_a > spec_b` OR
+    `spec_b > spec_a` holds so 1-order ambiguities never surface noisy 2-order refund examples.
+    """
+    if not (1 <= max_horizon <= 6):
+        raise ValueError("max_horizon must be between 1 and 6.")
+
+    for k in range(1, max_horizon + 1):
+        world = SymbolicWorld(
+            horizon=k,
+            prefix=f"amb_k{k}",
+            allow_interleaved_refunds=False,
+        )
+        out_a = compile_campaign_spec(world, spec_a)
+        out_b = compile_campaign_spec(world, spec_b)
+
+        base_solver = z3.Solver(ctx=world.ctx)
+        base_solver.set("timeout", solver_timeout_ms)
+        base_solver.add(*world.constraints)
+
+        candidates: list[CounterexampleWitness] = []
+        w_ab, _ = _solve_witness_for_direction(
+            world=world,
+            base_solver=base_solver,
+            diff_assertion=out_a.total_final_reward > out_b.total_final_reward,
+            direction="BROKEN_PROMISE",
+            promise_spec=spec_a,
+            config_spec=spec_b,
+            optimize_timeout_ms=optimize_timeout_ms,
+        )
+        if w_ab is not None:
+            candidates.append(w_ab)
+
+        w_ba, _ = _solve_witness_for_direction(
+            world=world,
+            base_solver=base_solver,
+            diff_assertion=out_b.total_final_reward > out_a.total_final_reward,
+            direction="PROMO_EXPLOIT",
+            promise_spec=spec_a,
+            config_spec=spec_b,
+            optimize_timeout_ms=optimize_timeout_ms,
+        )
+        if w_ba is not None:
+            candidates.append(w_ba)
+
+        if candidates:
+            return min(candidates, key=_witness_cleanliness_score)
+
+    return None

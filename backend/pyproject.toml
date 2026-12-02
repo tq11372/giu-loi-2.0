@@ -29,6 +29,9 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q --strict-markers"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette\\.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning:fastapi\\.testclient",
+]
 
 [tool.mypy]
 python_version = "3.13"

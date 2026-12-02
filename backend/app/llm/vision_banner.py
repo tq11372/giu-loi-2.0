@@ -2,7 +2,8 @@
 
 Enables:
 1. Uploading/pasting a Marketing Key-Visual Banner image (`PNG` / `JPEG` / `WEBP`) on both
-   Fintech Ops Studio and `/shopper` — extracted via Google Gemini `2.5-flash` Vision API.
+   Fintech Ops Studio and `/shopper` — extracted via the configured Google Gemini Vision cascade
+   (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`).
 2. **3-Way Triangle Equivalence Verification (`Ảnh Banner ↔ Thể lệ Chi tiết ↔ Cấu hình JSON`)**:
    Catches classic advertising bait-and-switch bugs where Legal's PDF T&C matches System
    JSON, YET the Marketing Banner headline omitted a cap (`"tối đa 20K"`), omitted an

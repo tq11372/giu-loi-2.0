@@ -75,6 +75,14 @@ class ShopperCheckResult(BaseModel):
     baseline_trace: PayoutTrace
 
 
+_SOURCE_LABELS_VI: dict[PaymentSource, str] = {
+    PaymentSource.MOMO_WALLET: "Số dư Ví MoMo",
+    PaymentSource.POSTPAID_WALLET: "Ví Trả Sau",
+    PaymentSource.LINKED_BANK: "Ngân hàng liên kết",
+    PaymentSource.CREDIT_CARD: "Thẻ tín dụng Quốc tế",
+}
+
+
 def _fmt_vnd_dot(val: int) -> str:
     return f"{val:,}".replace(",", ".") + "đ"
 
@@ -96,7 +104,7 @@ def _describe_advice_vi(
     if not rec.has_other_promo and planned.has_other_promo:
         actions.append("tắt ưu đãi dùng kèm đang xung đột")
     if rec.payment_source != planned.payment_source:
-        actions.append(f"đổi nguồn tiền sang {rec.payment_source}")
+        actions.append(f"đổi nguồn tiền sang {_SOURCE_LABELS_VI[rec.payment_source]}")
     if rec.created_minute != planned.created_minute:
         h, m = divmod(rec.created_minute, 60)
         actions.append(f"thanh toán vào khung giờ {h:02d}:{m:02d}")
@@ -140,6 +148,7 @@ def optimize_shopper_cart(
             "created_minute": planned_abs % 1440,
             "status": TxStatus.SUCCESS,
             "refund_amount": 0,
+            "refund_lag_minutes": 0,
         }
     )
 
@@ -195,6 +204,7 @@ def optimize_shopper_cart(
                 sym_p.has_other_promo == world.bval(conc_p.has_other_promo),
                 sym_p.status_code == world.ival(enum_to_code(conc_p.status, STATUS_ORDER)),
                 sym_p.refund_amount == world.ival(conc_p.refund_amount),
+                sym_p.refund_lag_minutes == world.ival(conc_p.refund_lag_minutes),
             ]
         )
 
@@ -216,6 +226,7 @@ def optimize_shopper_cart(
             sym_k.merchant_whitelisted == world.bval(target_tx.merchant_whitelisted),
             sym_k.status_code == world.ival(enum_to_code(TxStatus.SUCCESS, STATUS_ORDER)),
             sym_k.refund_amount == zero,
+            sym_k.refund_lag_minutes == zero,
             sym_k.gross_amount >= world.ival(target_tx.gross_amount),
             sym_k.gross_amount <= world.ival(target_tx.gross_amount + max_topup_vnd),
             z3.Or(
@@ -241,7 +252,9 @@ def optimize_shopper_cart(
     new_pocket: z3.ArithRef = sym_k.net_incl_shipping - new_k_reward
     added_goods: z3.ArithRef = sym_k.gross_amount - world.ival(target_tx.gross_amount)
 
-    def _build_advice(model: z3.ModelRef) -> CartAdjustmentAdvice:
+    def _build_advice(
+        model: z3.ModelRef, *, require_strict_saving: bool = False
+    ) -> CartAdjustmentAdvice | None:
         _, extracted_txs = world.extract_model(model)
         rec_tx = extracted_txs[-1]
         verify_trace = evaluate_campaign(spec, customer, [*normalized_priors, rec_tx])
@@ -250,6 +263,12 @@ def optimize_shopper_cart(
         pocket_delta = rec_pocket - current_pocket
         dropped_disc = target_tx.other_discount - rec_tx.other_discount
         net_benefit_gain = (rec_reward - current_reward) - dropped_disc
+
+        # Defense-in-depth Oracle guard: never emit vacuous advice when reward does not improve
+        if rec_reward <= current_reward:
+            return None
+        if require_strict_saving and pocket_delta >= 0:
+            return None
 
         return CartAdjustmentAdvice(
             recommended_tx=rec_tx,
@@ -285,7 +304,7 @@ def optimize_shopper_cart(
     opt_save.add_soft(sym_k.gross_d1 == zero, weight=5)
 
     if opt_save.check() == z3.sat:
-        best_saving = _build_advice(opt_save.model())
+        best_saving = _build_advice(opt_save.model(), require_strict_saving=True)
 
     unlock_advice: CartAdjustmentAdvice | None = None
     if current_reward == 0 and best_saving is None:
@@ -301,7 +320,7 @@ def optimize_shopper_cart(
         )
         opt_unlock.add_soft(sym_k.created_minute == world.ival(target_tx.created_minute), weight=10)
         if opt_unlock.check() == z3.sat:
-            unlock_advice = _build_advice(opt_unlock.model())
+            unlock_advice = _build_advice(opt_unlock.model(), require_strict_saving=False)
 
     return ShopperCheckResult(
         qualifies_currently=(current_reward > 0),
@@ -589,7 +608,7 @@ def optimize_multi_voucher_order_split(
             extra_net_saving_vs_merge_vnd=0,
             headline_advice_vi=(
                 f"Giỏ hàng có 1 món: Áp dụng '{best_merge_v.campaign_name}' thanh toán bằng "
-                f"{best_merge_ps.value} để nhận hoàn {best_merge_reward:,}đ.".replace(",", ".")
+                f"{_SOURCE_LABELS_VI[best_merge_ps]} để nhận hoàn {best_merge_reward:,}đ.".replace(",", ".")
             ),
         )
 
@@ -737,6 +756,6 @@ def optimize_multi_voucher_order_split(
         extra_net_saving_vs_merge_vnd=0,
         headline_advice_vi=(
             f"NÊN GỘP CHUNG 1 ĐƠN{ship_note}: Áp mã '{best_merge_v.campaign_name}' qua "
-            f"{best_merge_ps.value} nhận {best_merge_reward:,}đ là tối ưu nhất!".replace(",", ".")
+            f"{_SOURCE_LABELS_VI[best_merge_ps]} nhận {best_merge_reward:,}đ là tối ưu nhất!".replace(",", ".")
         ),
     )

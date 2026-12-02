@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Plus,
   Scissors,
-  ShoppingBag,
   Sparkles,
   Trash2,
   TrendingDown,
@@ -33,7 +32,7 @@ import {
 const SHOPPER_PRESETS = [
   {
     id: "preset-voucher-trap",
-    label: "Bẫy trừ mã giảm Shop làm hụt ngưỡng 200k",
+    label: "Bẫy trừ mã Shop làm hụt ngưỡng 200K",
     tnc: "Hoàn 30.000đ cho đơn mua sắm có số tiền thực trả (sau khi trừ mã giảm phụ) đạt từ 200.000đ.",
     tx: {
       gross_amount: 205000,
@@ -47,7 +46,7 @@ const SHOPPER_PRESETS = [
   },
   {
     id: "preset-nonstack-conflict",
-    label: "Bẫy mã giảm nhỏ 10k chặn mất hoàn tiền 30k",
+    label: "Mã giảm 10K chặn mất hoàn 30K",
     tnc: "Hoàn 30.000đ cho đơn từ 200.000đ. Không áp dụng đồng thời với chương trình khuyến mãi khác.",
     tx: {
       gross_amount: 210000,
@@ -61,7 +60,7 @@ const SHOPPER_PRESETS = [
   },
   {
     id: "preset-postpaid-source",
-    label: "Bẫy sai nguồn tiền Ví Trả Sau & thiếu 8.000đ",
+    label: "Sai nguồn tiền Ví Trả Sau & thiếu 8K",
     tnc: "Hoàn 15% tối đa 40.000đ cho đơn hàng từ 200.000đ thanh toán bằng Ví Trả Sau tại Siêu thị hoặc Ẩm thực.",
     tx: {
       gross_amount: 192000,
@@ -95,6 +94,9 @@ const DEFAULT_WALLET_VOUCHERS: string[] = [
   "Ví Trả Sau: Hoàn 25.000đ cho mọi đơn hàng từ 150.000đ thanh toán bằng Ví Trả Sau.",
 ];
 
+const INPUT_CLS =
+  "h-9 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs text-[#0F172A] transition focus:border-[#111827] focus:outline-none focus:ring-2 focus:ring-[#111827]/10";
+
 function minuteToTimeStr(minOfDay: number): string {
   const clamped = Math.max(0, Math.min(1439, Math.floor(minOfDay)));
   const hh = Math.floor(clamped / 60)
@@ -126,7 +128,6 @@ export default function ShopperAssistantPage() {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Multi-Voucher & Order-Splitting State (`P7.5`)
   const [basketItems, setBasketItems] =
     useState<ShoppingCartItem[]>(DEFAULT_SPLIT_ITEMS);
   const [walletVouchers, setWalletVouchers] = useState<string[]>(
@@ -135,9 +136,8 @@ export default function ShopperAssistantPage() {
   const [shipPerOrder, setShipPerOrder] = useState<number>(15000);
   const [allowedSplitSources, setAllowedSplitSources] =
     useState<PaymentSource[]>(ALL_SOURCES_LIST);
-  const [splitResult, setSplitResult] = useState<MultiVoucherSplitResult | null>(
-    null,
-  );
+  const [splitResult, setSplitResult] =
+    useState<MultiVoucherSplitResult | null>(null);
   const [isSplitStale, setIsSplitStale] = useState(false);
 
   const runCheck = async (tncOverride?: string, txOverride?: TxEvent) => {
@@ -187,7 +187,7 @@ export default function ShopperAssistantPage() {
       setIsSplitStale(false);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Lỗi tối ưu tách đơn đa voucher.",
+        err instanceof Error ? err.message : "Lỗi tối ưu tách đơn đa ưu đãi.",
       );
     } finally {
       setLoading(false);
@@ -214,7 +214,7 @@ export default function ShopperAssistantPage() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Lỗi đọc ảnh chụp voucher bằng Gemini Vision.",
+          : "Lỗi đọc ảnh chụp ưu đãi bằng AI thị giác.",
       );
     } finally {
       setOcrLoading(false);
@@ -227,106 +227,107 @@ export default function ShopperAssistantPage() {
   }, []);
 
   const uncovered = response?.compiled_spec.unmodeled_clauses ?? [];
-  const needsReview = uncovered.length > 0 || Boolean(
-    response?.compiled_spec.clause_coverage?.some(clause => clause.tier === "UNMODELED" || clause.tier === "AMBIGUOUS"),
-  ) || /fallback|degraded/i.test(response?.compiler_engine ?? "");
-  const advice = needsReview ? null :
-    response?.result.best_net_saving_advice ?? response?.result.unlock_reward_advice;
+  const needsReview =
+    uncovered.length > 0 ||
+    Boolean(
+      response?.compiled_spec.clause_coverage?.some(
+        (clause) =>
+          clause.tier === "UNMODELED" || clause.tier === "AMBIGUOUS",
+      ),
+    ) ||
+    /fallback|degraded/i.test(response?.compiler_engine ?? "");
+  const advice = needsReview
+    ? null
+    : (response?.result.best_net_saving_advice ??
+      response?.result.unlock_reward_advice);
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-6 sm:px-6">
-      {/* Header & Consumer Mode Switcher */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
-              <ShoppingBag className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-extrabold text-slate-900">
-                  Giả lập giỏ hàng cho QA và chăm sóc khách hàng
-                </h1>
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-300">
-                  Labs
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Dùng đơn hàng giả lập để kiểm tra điều kiện nhận thưởng và giải thích kết quả cho khách.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setActiveTab("SINGLE_CART")}
-              className={`rounded-lg px-3.5 py-2 transition ${
-                activeTab === "SINGLE_CART"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Soi 1 Mã & Tải Ảnh Voucher
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("SPLIT_MULTI");
-                if (!splitResult) void runSplitOptimizer();
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
-                activeTab === "SPLIT_MULTI"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Scissors className="h-3.5 w-3.5 text-emerald-400" /> Tách Đơn vs Gộp
-              Đơn (Ví Nhiều Mã)
-            </button>
-          </div>
+    <div className="mx-auto max-w-[1360px] space-y-4 px-3 py-4 sm:px-6 sm:py-5">
+      {/* Top Compact Header & Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-[#0F172A]">
+            Góc khách hàng & tối ưu giỏ hàng
+          </h1>
+          <p className="mt-0.5 text-xs text-[#475569]">
+            Kiểm tra điều kiện nhận hoàn tiền thực tế, phát hiện bẫy hụt ngưỡng và tìm cách thanh toán tiết kiệm nhất.
+          </p>
         </div>
 
-        {activeTab === "SINGLE_CART" && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {SHOPPER_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setPromiseText(p.tnc);
-                  setPlannedTx(p.tx);
-                  void runCheck(p.tnc, p.tx);
-                }}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:border-slate-900 hover:bg-white"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="inline-flex rounded-lg border border-[#E6E8EC] bg-white p-0.5 text-xs shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("SINGLE_CART")}
+            className={`rounded-md px-3 py-1.5 font-medium transition ${
+              activeTab === "SINGLE_CART"
+                ? "bg-[#111827] text-white"
+                : "text-[#475569] hover:text-[#0F172A]"
+            }`}
+          >
+            Kiểm tra 1 ưu đãi
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("SPLIT_MULTI");
+              if (!splitResult) void runSplitOptimizer();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
+              activeTab === "SPLIT_MULTI"
+                ? "bg-[#111827] text-white"
+                : "text-[#475569] hover:text-[#0F172A]"
+            }`}
+          >
+            <Scissors className="h-3.5 w-3.5 text-[#F472B6]" />
+            Tách đơn & nhiều mã
+          </button>
+        </div>
       </div>
 
+      {/* Quick Presets for Single Cart */}
+      {activeTab === "SINGLE_CART" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-[#94A3B8]">
+            Tình huống mẫu:
+          </span>
+          {SHOPPER_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                setPromiseText(p.tnc);
+                setPlannedTx(p.tx);
+                void runCheck(p.tnc, p.tx);
+              }}
+              className="rounded-lg border border-[#E6E8EC] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] transition hover:border-[#111827]/30 hover:text-[#0F172A]"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {errorMsg && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#B91C1C]"
+        >
           {errorMsg}
         </div>
       )}
 
       {activeTab === "SINGLE_CART" ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Input Form */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          {/* Left: Checkout & Policy Input Card */}
+          <div className="surface-card space-y-4 p-4 sm:p-5 lg:col-span-7">
             <div>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  1. Dán Điều khoản Ưu đãi hoặc Tải Ảnh Chụp Màn Hình Voucher
+                <label className="text-xs font-semibold text-[#0F172A]">
+                  1. Điều khoản ưu đãi
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 hover:bg-emerald-100">
-                  <Upload className="h-3.5 w-3.5" />
-                  {ocrLoading
-                    ? "Gemini đang đọc ảnh..."
-                    : "Đọc từ Ảnh Chụp Voucher"}
+                <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-2.5 text-[11px] font-medium text-[#0F172A] transition hover:bg-white">
+                  <Upload className="h-3 w-3 text-[#D82D8B]" />
+                  {ocrLoading ? "Đang đọc ảnh…" : "Đọc từ ảnh chụp ưu đãi"}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -345,18 +346,18 @@ export default function ShopperAssistantPage() {
                   setPromiseText(e.target.value);
                   setIsStale(true);
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3 text-xs leading-relaxed text-[#0F172A] focus:border-[#111827] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#111827]/10"
               />
             </div>
 
-            <div className="border-t border-slate-100 pt-3">
-              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-                2. Thông tin Giỏ hàng dự kiến của bạn
+            <div className="border-t border-[#E6E8EC] pt-4">
+              <h2 className="mb-3 text-xs font-semibold text-[#0F172A]">
+                2. Thông tin giỏ hàng dự kiến
               </h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Tổng tiền hàng gốc (VNĐ)
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                    Tiền hàng gốc (VNĐ)
                   </label>
                   <input
                     type="number"
@@ -373,11 +374,11 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
+                    className={`${INPUT_CLS} text-right font-mono font-semibold tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Mã giảm phụ / Shop (VNĐ)
                   </label>
                   <input
@@ -395,11 +396,11 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
+                    className={`${INPUT_CLS} text-right font-mono font-semibold tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Phí giao hàng (VNĐ)
                   </label>
                   <input
@@ -414,14 +415,14 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold"
+                    className={`${INPUT_CLS} text-right font-mono font-semibold tabular-nums`}
                   />
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+              <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Danh mục mua sắm
                   </label>
                   <select
@@ -433,7 +434,7 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    className={INPUT_CLS}
                   >
                     {ALL_CATEGORIES_LIST.map((c) => (
                       <option key={c} value={c}>
@@ -443,8 +444,8 @@ export default function ShopperAssistantPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Nguồn tiền đang chọn
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                    Nguồn tiền thanh toán
                   </label>
                   <select
                     value={plannedTx.payment_source ?? "MOMO_WALLET"}
@@ -455,7 +456,7 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    className={INPUT_CLS}
                   >
                     {ALL_SOURCES_LIST.map((s) => (
                       <option key={s} value={s}>
@@ -466,8 +467,8 @@ export default function ShopperAssistantPage() {
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-5 text-xs">
-                <label className="flex items-center gap-2 font-medium text-slate-700">
+              <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#475569]">
+                <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={Boolean(plannedTx.has_other_promo)}
@@ -479,9 +480,9 @@ export default function ShopperAssistantPage() {
                       setIsStale(true);
                     }}
                   />
-                  Đang bật kèm ưu đãi khác trên ví
+                  Đang dùng kèm ưu đãi khác
                 </label>
-                <label className="flex items-center gap-2 font-medium text-slate-700">
+                <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={isNewUser}
@@ -490,9 +491,9 @@ export default function ShopperAssistantPage() {
                       setIsStale(true);
                     }}
                   />
-                  Tôi là khách hàng mới lần đầu
+                  Khách hàng mới
                 </label>
-                <label className="flex items-center gap-2 font-medium text-slate-700">
+                <label className="flex items-center gap-2">
                   <span>Giờ thanh toán:</span>
                   <input
                     type="time"
@@ -507,7 +508,7 @@ export default function ShopperAssistantPage() {
                       });
                       setIsStale(true);
                     }}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-semibold text-slate-800"
+                    className="h-8 rounded-lg border border-[#E6E8EC] bg-white px-2 font-mono text-xs tabular-nums text-[#0F172A]"
                   />
                 </label>
               </div>
@@ -517,77 +518,93 @@ export default function ShopperAssistantPage() {
               type="button"
               onClick={() => void runCheck()}
               disabled={loading}
-              className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#111827] text-xs font-semibold text-white transition hover:bg-[#1F2937] disabled:opacity-50"
             >
               {loading
                 ? "Đang kiểm tra giỏ hàng…"
-                : "Kiểm tra Tiền Hoàn Thực Nhận & Tối Ưu Giỏ Hàng"}
+                : "Kiểm tra tiền hoàn & tìm phương án tối ưu"}
             </button>
           </div>
 
-          {/* Right Outcome & Counterfactual Z3 Optimizer */}
+          {/* Right: Checkout Receipt Summary & Optimization Advice */}
           <div className="space-y-4 lg:col-span-5">
             {isStale && response && (
-              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+              <div className="flex items-center gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#B45309]">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>
-                  Giỏ hàng hoặc thể lệ vừa thay đổi. Bấm{" "}
-                  <strong>&ldquo;Kiểm tra Tiền Hoàn Thực Nhận&rdquo;</strong> để tính lại kết quả mới.
+                  Giỏ hàng vừa thay đổi — bấm nút kiểm tra bên trái để cập nhật số tiền mới.
                 </span>
               </div>
             )}
+
             {response && (
-              <div className={isStale ? "space-y-4 opacity-70 transition" : "space-y-4 transition"}>
+              <div
+                className={`space-y-4 transition ${isStale ? "opacity-65" : ""}`}
+              >
+                {/* Current Basket Outcome Card */}
                 <div
-                  className={`rounded-2xl border-2 p-5 shadow-sm ${
-                    needsReview ? "border-amber-400 bg-amber-50" : response.result.qualifies_currently
-                      ? "border-emerald-400 bg-emerald-50/70"
-                      : "border-rose-400 bg-rose-50/70"
+                  className={`rounded-xl border p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${
+                    needsReview
+                      ? "border-[#FDE68A] bg-[#FFFBEB]"
+                      : response.result.qualifies_currently
+                        ? "border-[#A7F3D0] bg-[#ECFDF5]"
+                        : "border-[#FECACA] bg-[#FEF2F2]"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      Kết quả với giỏ hàng hiện tại
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#475569]">
+                      Giỏ hàng hiện tại
                     </span>
-                    {needsReview ? <strong className="text-amber-900">Cần người duyệt điều kiện</strong> : response.result.qualifies_currently ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Đạt ưu đãi
+                    {needsReview ? (
+                      <span className="rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                        Cần duyệt thêm điều kiện
+                      </span>
+                    ) : response.result.qualifies_currently ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#A7F3D0] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Đủ điều kiện
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                        <AlertTriangle className="h-3.5 w-3.5" /> Hụt ưu đãi (0đ)
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#B91C1C]">
+                        <AlertTriangle className="h-3.5 w-3.5" /> Chưa đạt ưu đãi
                       </span>
                     )}
                   </div>
 
-                  <div className="mt-3 flex items-baseline justify-between">
+                  <div className="mt-4 flex items-end justify-between gap-4">
                     <div>
-                      <div className="text-xs text-slate-600">
-                        Tiền hoàn theo phần đã mô hình hóa
+                      <div className="text-[11px] text-[#475569]">
+                        Tiền hoàn nhận được
                       </div>
-                      <div className="font-mono text-3xl font-extrabold text-slate-900">
+                      <div className="mt-0.5 font-mono text-3xl font-bold tracking-tight tabular-nums text-[#0F172A]">
                         {formatVnd(response.result.current_reward_vnd)}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-xs text-slate-600">
-                        Thực chi dự kiến sau hoàn
+                      <div className="text-[11px] text-[#475569]">
+                        Thực chi sau hoàn
                       </div>
-                      <div className="font-mono text-xl font-bold text-slate-800">
+                      <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#0F172A]">
                         {formatVnd(response.result.current_out_of_pocket_vnd)}
                       </div>
                     </div>
                   </div>
 
-                  {needsReview && <div className="mt-3 text-sm text-amber-950">
-                    <p>Chưa thể xác nhận quyền hưởng ưu đãi vì còn điều kiện phải kiểm tra. Chỉ dùng số tiền trên để tham khảo.</p>
-                    {uncovered.map((clause, i) => <p key={i} className="mt-1">{clause}</p>)}
-                  </div>}
+                  {needsReview && (
+                    <div className="mt-3 rounded-lg border border-[#FDE68A] bg-white/80 p-3 text-xs text-[#B45309]">
+                      <p className="font-medium">
+                        Còn điều kiện ngoài cấu hình cần xác nhận thủ công.
+                      </p>
+                      {uncovered.map((clause, i) => (
+                        <p key={i} className="mt-1 text-[#475569]">
+                          • {clause}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
                   {response.result.trap_warnings_vi.length > 0 && (
-                    <div className="mt-4 space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-rose-900 ring-1 ring-rose-200">
-                      <div className="font-bold">
-                        Lý do bị chặn / Bẫy điều kiện phát hiện:
-                      </div>
+                    <div className="mt-3.5 space-y-1 rounded-lg border border-[#FECACA] bg-white/90 p-3 text-xs text-[#B91C1C]">
+                      <div className="font-semibold">Lý do chưa nhận được ưu đãi:</div>
                       {response.result.trap_warnings_vi.map((w, i) => (
                         <div key={i} className="flex items-start gap-1.5">
                           <span>•</span>
@@ -598,47 +615,56 @@ export default function ShopperAssistantPage() {
                   )}
                 </div>
 
+                {/* Optimal Adjustment Card */}
                 {advice && (
-                  <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white shadow-md">
-                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
-                      <Sparkles className="h-4 w-4" />
-                      <span>Phương án cho giỏ hàng giả lập</span>
-                    </div>
-                    <p className="mt-2 text-sm font-semibold leading-relaxed">
-                      {advice.action_summary_vi}
-                    </p>
-
-                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl bg-slate-800 p-3 text-xs">
-                      <div>
-                        <span className="text-slate-400">Tiền hoàn mới:</span>
-                        <div className="font-mono text-base font-bold text-emerald-400">
-                          {formatVnd(advice.new_reward_vnd)}
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-slate-400">
-                          Thay đổi tiền thực chi:
-                        </span>
-                        <div className="flex items-center gap-1 font-mono text-base font-bold text-white">
-                          <TrendingDown className="h-4 w-4 text-emerald-400" />
-                          {advice.net_out_of_pocket_change_vnd <= 0
-                            ? `Giảm ${formatVnd(Math.abs(advice.net_out_of_pocket_change_vnd))}`
-                            : `+${formatVnd(advice.net_out_of_pocket_change_vnd)}`}
-                        </div>
+                  <div className="surface-card overflow-hidden">
+                    <div className="border-b border-[#E6E8EC] bg-[#F8F9FB] px-5 py-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+                        <Sparkles className="h-3.5 w-3.5 text-[#D82D8B]" />
+                        <span>Gợi ý điều chỉnh tối ưu</span>
                       </div>
                     </div>
+                    <div className="space-y-4 p-5">
+                      <p className="text-sm font-medium leading-relaxed text-[#0F172A]">
+                        {advice.action_summary_vi}
+                      </p>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlannedTx(advice.recommended_tx);
-                        void runCheck(promiseText, advice.recommended_tx);
-                      }}
-                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-emerald-400"
-                    >
-                      Áp dụng phương án tối ưu này vào giỏ hàng{" "}
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
+                      <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3 text-xs">
+                        <div>
+                          <dt className="text-[11px] text-[#94A3B8]">
+                            Tiền hoàn mới
+                          </dt>
+                          <dd className="mt-0.5 font-mono text-lg font-bold tabular-nums text-[#047857]">
+                            {formatVnd(advice.new_reward_vnd)}
+                          </dd>
+                        </div>
+                        <div className="text-right">
+                          <dt className="text-[11px] text-[#94A3B8]">
+                            Chênh lệch thực chi
+                          </dt>
+                          <dd className="mt-0.5 inline-flex items-center gap-1 font-mono text-lg font-bold tabular-nums text-[#0F172A]">
+                            {advice.net_out_of_pocket_change_vnd <= 0 && (
+                              <TrendingDown className="h-4 w-4 text-[#047857]" />
+                            )}
+                            {advice.net_out_of_pocket_change_vnd <= 0
+                              ? `Tiết kiệm ${formatVnd(Math.abs(advice.net_out_of_pocket_change_vnd))}`
+                              : `+${formatVnd(advice.net_out_of_pocket_change_vnd)}`}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlannedTx(advice.recommended_tx);
+                          void runCheck(promiseText, advice.recommended_tx);
+                        }}
+                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#111827] text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+                      >
+                        Áp dụng phương án này vào giỏ hàng
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -646,13 +672,13 @@ export default function ShopperAssistantPage() {
           </div>
         </div>
       ) : (
-        /* TAB 2: MULTI-VOUCHER & ORDER-SPLITTING OPTIMIZER (`P7.5`) */
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7 text-xs">
+        /* TAB 2: MULTI-VOUCHER ORDER SPLITTING */
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          <div className="surface-card space-y-4 p-4 text-xs sm:p-5 lg:col-span-7">
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-bold uppercase tracking-wider text-slate-700">
-                  1. Danh sách món hàng cần mua (Tối đa 6 món)
+                <h2 className="font-semibold text-[#0F172A]">
+                  1. Món hàng cần mua (tối đa 6 món)
                 </h2>
                 {basketItems.length < 6 && (
                   <button
@@ -669,7 +695,7 @@ export default function ShopperAssistantPage() {
                       ]);
                       setIsSplitStale(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-800 hover:bg-slate-200"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E6E8EC] bg-white px-2.5 font-medium text-[#0F172A] hover:bg-[#F8F9FB]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Thêm món
                   </button>
@@ -680,7 +706,7 @@ export default function ShopperAssistantPage() {
                 {basketItems.map((it, idx) => (
                   <div
                     key={it.item_id}
-                    className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                    className="grid grid-cols-12 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2"
                   >
                     <input
                       type="text"
@@ -691,7 +717,7 @@ export default function ShopperAssistantPage() {
                         setBasketItems(copy);
                         setIsSplitStale(true);
                       }}
-                      className="col-span-4 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+                      className="col-span-12 h-8 rounded-md border border-[#E6E8EC] bg-white px-2.5 font-medium sm:col-span-4"
                     />
                     <select
                       value={it.category ?? "ECOMMERCE"}
@@ -704,7 +730,7 @@ export default function ShopperAssistantPage() {
                         setBasketItems(copy);
                         setIsSplitStale(true);
                       }}
-                      className="col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700"
+                      className="col-span-6 h-8 rounded-md border border-[#E6E8EC] bg-white px-2 text-[11px] sm:col-span-4"
                     >
                       {ALL_CATEGORIES_LIST.map((c) => (
                         <option key={c} value={c}>
@@ -721,23 +747,29 @@ export default function ShopperAssistantPage() {
                         const copy = [...basketItems];
                         copy[idx] = {
                           ...it,
-                          price_vnd: Math.max(1000, Number(e.target.value) || 1000),
+                          price_vnd: Math.max(
+                            1000,
+                            Number(e.target.value) || 1000,
+                          ),
                         };
                         setBasketItems(copy);
                         setIsSplitStale(true);
                       }}
-                      className="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono font-bold"
+                      className="col-span-5 h-8 rounded-md border border-[#E6E8EC] bg-white px-2 text-right font-mono font-semibold tabular-nums sm:col-span-3"
                     />
                     {basketItems.length > 1 && (
                       <button
                         type="button"
                         onClick={() => {
-                          setBasketItems(basketItems.filter((_, i) => i !== idx));
+                          setBasketItems(
+                            basketItems.filter((_, i) => i !== idx),
+                          );
                           setIsSplitStale(true);
                         }}
-                        className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600"
+                        className="col-span-1 flex justify-center text-[#94A3B8] hover:text-[#B91C1C]"
+                        aria-label="Xóa món hàng"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -745,10 +777,10 @@ export default function ShopperAssistantPage() {
               </div>
             </div>
 
-            <div className="border-t border-slate-100 pt-3">
+            <div className="border-t border-[#E6E8EC] pt-4">
               <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-bold uppercase tracking-wider text-slate-700">
-                  2. Các Voucher đang có trong Ví Ưu Đãi của bạn
+                <h2 className="font-semibold text-[#0F172A]">
+                  2. Các mã ưu đãi trong ví
                 </h2>
                 {walletVouchers.length < 5 && (
                   <button
@@ -760,9 +792,9 @@ export default function ShopperAssistantPage() {
                       ]);
                       setIsSplitStale(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-800 hover:bg-slate-200"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E6E8EC] bg-white px-2.5 font-medium text-[#0F172A] hover:bg-[#F8F9FB]"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Thêm Voucher
+                    <Plus className="h-3.5 w-3.5" /> Thêm mã
                   </button>
                 )}
               </div>
@@ -778,7 +810,7 @@ export default function ShopperAssistantPage() {
                         setWalletVouchers(copy);
                         setIsSplitStale(true);
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-900"
+                      className="w-full rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5 text-xs text-[#0F172A] focus:border-[#111827] focus:bg-white focus:outline-none"
                     />
                     {walletVouchers.length > 1 && (
                       <button
@@ -789,9 +821,10 @@ export default function ShopperAssistantPage() {
                           );
                           setIsSplitStale(true);
                         }}
-                        className="mt-2 text-slate-400 hover:text-rose-600"
+                        className="mt-2 text-[#94A3B8] hover:text-[#B91C1C]"
+                        aria-label="Xóa mã ưu đãi"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -799,10 +832,10 @@ export default function ShopperAssistantPage() {
               </div>
             </div>
 
-            <div className="space-y-3 border-t border-slate-100 pt-3">
+            <div className="space-y-3 border-t border-[#E6E8EC] pt-4">
               <div>
-                <div className="mb-1.5 font-bold text-slate-700">
-                  3. Nguồn tiền bạn đang sở hữu (không gợi ý nguồn chưa mở):
+                <div className="mb-1.5 font-medium text-[#475569]">
+                  3. Nguồn tiền bạn đang có:
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {ALL_SOURCES_LIST.map((src) => {
@@ -820,10 +853,10 @@ export default function ShopperAssistantPage() {
                             setIsSplitStale(true);
                           }
                         }}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                           active
-                            ? "bg-emerald-600 text-white"
-                            : "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                            ? "border-[#111827] bg-[#111827] text-white"
+                            : "border-[#E6E8EC] bg-white text-[#94A3B8] hover:text-[#0F172A]"
                         }`}
                       >
                         {SOURCE_LABELS[src]}
@@ -833,10 +866,10 @@ export default function ShopperAssistantPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-700">
-                    Phí giao hàng mỗi đơn (VNĐ):
+                  <span className="font-medium text-[#475569]">
+                    Phí giao hàng / đơn:
                   </span>
                   <input
                     type="number"
@@ -847,11 +880,10 @@ export default function ShopperAssistantPage() {
                       setShipPerOrder(Math.max(0, Number(e.target.value) || 0));
                       setIsSplitStale(true);
                     }}
-                    className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                    className="h-8 w-28 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-right font-mono font-semibold tabular-nums"
                   />
                 </div>
-
-                <label className="flex items-center gap-2 font-semibold text-slate-700">
+                <label className="flex cursor-pointer items-center gap-2 text-[#475569]">
                   <input
                     type="checkbox"
                     checked={isNewUser}
@@ -860,7 +892,7 @@ export default function ShopperAssistantPage() {
                       setIsSplitStale(true);
                     }}
                   />
-                  Khách hàng mới chưa từng đặt đơn
+                  Khách hàng mới
                 </label>
               </div>
             </div>
@@ -869,92 +901,102 @@ export default function ShopperAssistantPage() {
               type="button"
               onClick={() => void runSplitOptimizer()}
               disabled={loading}
-              className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-sm hover:bg-slate-800"
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#111827] text-xs font-semibold text-white transition hover:bg-[#1F2937] disabled:opacity-50"
             >
               {loading
-                ? "Đang giải bài toán phân hoạch giỏ hàng & thứ tự đơn..."
-                : "Tìm Phương Án Tách Đơn / Gộp Đơn Lời Nhất"}
+                ? "Đang tìm phương án chia đơn tối ưu…"
+                : "Tìm phương án tách / gộp đơn tiết kiệm nhất"}
             </button>
           </div>
 
-          <div className="space-y-4 lg:col-span-5 text-xs">
+          <div className="space-y-4 text-xs lg:col-span-5">
             {isSplitStale && splitResult && (
-              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>
-                  Giỏ hàng, voucher hoặc nguồn tiền vừa thay đổi. Bấm nút tối ưu bên trái để tính lại.
-                </span>
+              <div className="flex items-center gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 font-medium text-[#B45309]">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>Giỏ hàng hoặc ưu đãi vừa thay đổi — bấm tính lại bên trái.</span>
               </div>
             )}
+
             {splitResult && (
               <div
-                className={`rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white shadow-md space-y-4 transition ${
-                  isSplitStale ? "opacity-70" : ""
+                className={`surface-card overflow-hidden transition ${
+                  isSplitStale ? "opacity-65" : ""
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-emerald-500 px-3 py-1 font-extrabold text-slate-950">
-                    {splitResult.recommended_strategy === "SPLIT_2_ORDERS"
-                      ? "✂️ KHUYÊN TÁCH THÀNH 2 ĐƠN"
-                      : "📦 KHUYÊN GỘP CHUNG 1 ĐƠN"}
-                  </span>
-                  <span className="font-mono text-emerald-300 font-bold">
-                    Tổng hoàn: {formatVnd(splitResult.optimal_total_cashback_vnd)}
-                  </span>
+                <div className="border-b border-[#A7F3D0] bg-[#ECFDF5] px-5 py-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-md border border-[#A7F3D0] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+                      {splitResult.recommended_strategy === "SPLIT_2_ORDERS"
+                        ? "Nên tách thành 2 đơn"
+                        : "Nên gộp chung 1 đơn"}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#047857]">
+                      Tiết kiệm tối đa
+                    </span>
+                  </div>
+                  <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#0F172A]">
+                    Hoàn {formatVnd(splitResult.optimal_total_cashback_vnd)}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+                    {splitResult.headline_advice_vi}
+                  </p>
                 </div>
 
-                <p className="text-sm font-bold leading-relaxed text-white">
-                  {splitResult.headline_advice_vi}
-                </p>
-
-                {splitResult.sequence_sensitivity_note_vi && (
-                  <div className="rounded-xl border border-amber-400 bg-amber-950/70 p-3 font-semibold text-amber-200">
-                    ⚠️ {splitResult.sequence_sensitivity_note_vi}
-                  </div>
-                )}
-
-                <div className="space-y-2.5">
-                  {splitResult.optimal_steps.map((st) => (
-                    <div
-                      key={st.order_step}
-                      className="rounded-xl bg-slate-800 p-3.5 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between font-bold text-emerald-400">
-                        <span>
-                          Bước #{st.order_step}: Thanh toán bằng{" "}
-                          {SOURCE_LABELS[st.recommended_payment_source]}
-                        </span>
-                        <span className="font-mono">
-                          Hoàn +{formatVnd(st.earned_cashback_vnd)}
-                        </span>
-                      </div>
-                      <div className="text-slate-200 font-semibold">
-                        Món mua:{" "}
-                        {st.items
-                          .map((i) => `${i.name_vi} (${formatVnd(i.price_vnd)})`)
-                          .join(" + ")}
-                      </div>
-                      <div className="text-slate-400">
-                        Áp voucher: &ldquo;{st.applied_campaign_name}&rdquo; · Phí
-                        ship: {formatVnd(st.shipping_fee_vnd)}
-                      </div>
+                <div className="space-y-3 p-5">
+                  {splitResult.sequence_sensitivity_note_vi && (
+                    <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 font-medium text-[#B45309]">
+                      {splitResult.sequence_sensitivity_note_vi}
                     </div>
-                  ))}
-                </div>
+                  )}
 
-                <div className="grid grid-cols-2 gap-2 border-t border-slate-700 pt-3">
-                  <div>
-                    <div className="text-slate-400">Nếu gộp 1 đơn thực chi:</div>
-                    <div className="font-mono text-sm font-bold text-slate-300">
-                      {formatVnd(splitResult.merged_best_out_of_pocket_vnd)}
-                    </div>
+                  <div className="space-y-2">
+                    {splitResult.optimal_steps.map((st) => (
+                      <div
+                        key={st.order_step}
+                        className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#0F172A]">
+                            Đơn #{st.order_step} ·{" "}
+                            {SOURCE_LABELS[st.recommended_payment_source]}
+                          </span>
+                          <span className="font-mono font-bold tabular-nums text-[#047857]">
+                            +{formatVnd(st.earned_cashback_vnd)}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[#475569]">
+                          {st.items
+                            .map(
+                              (i) => `${i.name_vi} (${formatVnd(i.price_vnd)})`,
+                            )
+                            .join(" + ")}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#94A3B8] tabular-nums">
+                          Mã áp dụng: {st.applied_campaign_name} · Ship{" "}
+                          {formatVnd(st.shipping_fee_vnd)}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="text-right">
-                    <div className="text-slate-400">Phương án tối ưu thực chi:</div>
-                    <div className="font-mono text-base font-extrabold text-emerald-400">
-                      {formatVnd(splitResult.optimal_net_out_of_pocket_vnd)}
+
+                  <dl className="grid grid-cols-2 gap-3 border-t border-[#E6E8EC] pt-3">
+                    <div>
+                      <dt className="text-[11px] text-[#94A3B8]">
+                        Thực chi nếu gộp 1 đơn
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[#475569]">
+                        {formatVnd(splitResult.merged_best_out_of_pocket_vnd)}
+                      </dd>
                     </div>
-                  </div>
+                    <div className="text-right">
+                      <dt className="text-[11px] text-[#94A3B8]">
+                        Thực chi phương án tối ưu
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-base font-bold tabular-nums text-[#047857]">
+                        {formatVnd(splitResult.optimal_net_out_of_pocket_vnd)}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
             )}

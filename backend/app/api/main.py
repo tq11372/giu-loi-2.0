@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
@@ -106,6 +107,46 @@ from app.llm.vision_banner import (
 )
 from app.schema.promo_ir import CampaignSpec, CoverageTier, EquivalenceVerificationResult
 
+logger = logging.getLogger(__name__)
+
+_DEFAULT_LOCAL_CORS_ORIGINS: tuple[str, ...] = (
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+)
+_DEFAULT_PROD_CORS_ORIGINS: tuple[str, ...] = ("https://giu-loi-2-0.vercel.app",)
+
+
+def _is_production_env() -> bool:
+    """Return True when running on Render or with ENV/ENVIRONMENT set to production."""
+    render_flag = os.environ.get("RENDER", "").strip().lower() in ("1", "true", "yes")
+    env_name = os.environ.get("ENV", os.environ.get("ENVIRONMENT", "")).strip().lower()
+    return render_flag or env_name in ("prod", "production")
+
+
+def _resolve_cors_origins() -> list[str]:
+    """Resolve fail-closed CORS origins (never silently open `*` in production)."""
+    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    is_prod = _is_production_env()
+    if raw:
+        origins = [o.strip() for o in raw.split(",") if o.strip()]
+        if is_prod and "*" in origins:
+            logger.warning(
+                "CORS_ORIGINS contains wildcard '*' in production; stripping '*' for fail-closed CORS."
+            )
+            origins = [o for o in origins if o != "*"]
+            if not origins:
+                return list(_DEFAULT_PROD_CORS_ORIGINS)
+        return origins
+
+    if is_prod:
+        logger.warning(
+            "CORS_ORIGINS is not configured in production; refusing wildcard '*' and restricting to %s.",
+            ", ".join(_DEFAULT_PROD_CORS_ORIGINS),
+        )
+        return list(_DEFAULT_PROD_CORS_ORIGINS)
+
+    return list(_DEFAULT_LOCAL_CORS_ORIGINS)
+
 
 def get_db_session(request: Request) -> Generator[Session]:
     """Module-level dependency resolving `DatabaseManager` from `request.app.state`."""
@@ -169,10 +210,10 @@ def create_app(
     app.state.shared_store = shared_store
     app.state.auth_manager = auth_mgr
 
-    allowed_origins = os.environ.get("CORS_ORIGINS", "*").split(",")
+    allowed_origins = _resolve_cors_origins()
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[o.strip() for o in allowed_origins if o.strip()],
+        allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -649,6 +690,12 @@ def create_app(
             campaign_id=campaign_id,
             prefer_llm=req.prefer_llm,
         )
+        freshly_compiled = eng_used not in ("resolved-spec", "provided-spec")
+        fresh_ambiguities = []
+        if freshly_compiled:
+            p_spec = p_spec.model_copy(deep=True)
+            fresh_ambiguities = detect_ambiguities(p_spec)
+
         ver = verify_equivalence(
             promise_spec=p_spec,
             config_spec=req.candidate_config_spec,
@@ -671,24 +718,33 @@ def create_app(
         has_unmodeled = bool(p_spec.unmodeled_clauses) or any(
             cl.tier == CoverageTier.UNMODELED for cl in p_spec.clause_coverage
         )
-        has_ambiguous = has_unresolved_source_conflict(p_spec) or any(
-            cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage
+        has_ambiguous = (
+            has_unresolved_source_conflict(p_spec)
+            or any(cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage)
+            or (bool(fresh_ambiguities) and not p_spec.clause_coverage)
+        )
+        is_degraded = (
+            p_spec.compilation_degraded or req.candidate_config_spec.compilation_degraded
         )
 
         gate: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
-        if p_spec.compilation_degraded or req.candidate_config_spec.compilation_degraded:
-            gate = "REVIEW_REQUIRED"
-            reason = "AI chưa xác nhận được thể lệ. Người phụ trách cần kiểm tra bản biên dịch dự phòng."
-            if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
-                reason += " Bản đối chiếu có sai lệch tiền hoặc có bài hồi quy trượt."
-        elif ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
+        if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
             gate = "BLOCK_RELEASE"
             reason = (
                 "CHẶN PHÁT HÀNH: Phát hiện phản ví dụ lệch tiền hoặc trượt bài test hồi quy."
             )
+            if is_degraded:
+                reason += (
+                    " (Lưu ý: AI chưa xác nhận được thể lệ và đang dùng quy tắc dự phòng.)"
+                )
         elif ver.verdict_status in ("INCONCLUSIVE_HORIZON_EXCEEDED", "SOLVER_TIMEOUT_UNKNOWN"):
             gate = "REVIEW_REQUIRED"
             reason = ver.soundness_notice_vi
+            if is_degraded:
+                reason += " (AI chưa xác nhận được thể lệ — đang dùng quy tắc dự phòng.)"
+        elif is_degraded:
+            gate = "REVIEW_REQUIRED"
+            reason = "AI chưa xác nhận được thể lệ. Người phụ trách cần kiểm tra bản biên dịch dự phòng."
         elif has_ambiguous:
             gate = "REVIEW_REQUIRED"
             reason = "CẦN DUYỆT THỦ CÔNG: Văn bản còn mệnh đề mơ hồ chưa được người phụ trách chốt."

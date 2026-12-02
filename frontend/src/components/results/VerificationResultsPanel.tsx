@@ -5,14 +5,16 @@ import Link from "next/link";
 import {
   AlertOctagon,
   AlertTriangle,
+  BookmarkCheck,
   BookmarkPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
-  FileCode2,
+  MessageSquareText,
   Play,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   Wrench,
@@ -33,178 +35,272 @@ import {
   SOURCE_LABELS,
   STATUS_LABELS,
 } from "@/lib/api";
+import {
+  CompilerComparison,
+  type CompileMeasurement,
+} from "@/components/studio/CompilerComparison";
 
 interface VerificationResultsPanelProps {
   result: VerifyEquivalenceResponse;
   onApplyConfigPatch?: (patchedConfig: CampaignSpec) => void;
-  onApplyPromisePatch?: (rewrittenText: string, patchedPromise: CampaignSpec) => void;
+  onApplyPromisePatch?: (
+    rewrittenText: string,
+    patchedPromise: CampaignSpec,
+  ) => void;
   regressionSuite: RegressionSuiteResponse | null;
-  onSaveWitnessToRegression: (witness: CounterexampleWitness, title: string) => void;
-  onDeleteRegressionCase: (testId: string) => void;
-  onRunCiGate: (ackUnmodeled: boolean, reviewerId?: string) => void;
+  onSaveWitnessToRegression: (
+    witness: CounterexampleWitness,
+    title: string,
+  ) => Promise<void> | void;
+  onDeleteRegressionCase: (testId: string) => Promise<void> | void;
+  onRunCiGate: (
+    ackUnmodeled: boolean,
+    reviewerId?: string,
+  ) => Promise<void> | void;
   ciGateResult: CiGateResponse | null;
+  measurement?: CompileMeasurement | null;
   readOnly?: boolean;
+}
+
+type EngineerTab = "PROOF_IR" | "AI_VS_GRAMMAR" | "REGRESSION_EXPORT" | "AUDIT";
+
+function buildMarketingQuestion(witness: CounterexampleWitness): string {
+  const txs = witness.transactions;
+  const pTot = formatVnd(witness.promise_trace.total_final_reward);
+  const cTot = formatVnd(witness.config_trace.total_final_reward);
+  const absDelta = formatVnd(Math.abs(witness.delta_vnd));
+
+  if (txs.length === 1) {
+    const t = txs[0];
+    const parts = [`Đơn #1 trị giá ${formatVnd(t.gross_amount ?? 0)}`];
+    if ((t.other_discount ?? 0) > 0) {
+      parts.push(`giảm phụ ${formatVnd(t.other_discount ?? 0)}`);
+    }
+    if (t.status === "REFUNDED_PARTIAL") {
+      parts.push(`hoàn một phần ${formatVnd(t.refund_amount ?? 0)}`);
+    } else if (t.status === "REFUNDED_FULL") {
+      parts.push("hoàn toàn bộ");
+    }
+    return `Khách đặt ${parts.join(", ")} — theo thể lệ nhận ${pTot} nhưng cấu hình đang tính ${cTot} (lệch ${absDelta}). Nhờ anh/chị Marketing & Pháp chế chốt giúp mức hoàn đúng là ${pTot} hay ${cTot}?`;
+  }
+
+  const chain = txs
+    .map((t, idx) => {
+      const statusSuffix =
+        t.status === "CANCELLED"
+          ? " (đã hủy)"
+          : t.status === "REFUNDED_FULL"
+            ? " (hoàn toàn bộ)"
+            : t.status === "REFUNDED_PARTIAL"
+              ? ` (hoàn ${formatVnd(t.refund_amount ?? 0)})`
+              : "";
+      return `Đơn #${t.tx_index ?? idx + 1} (${formatVnd(t.gross_amount ?? 0)}${statusSuffix})`;
+    })
+    .join(" rồi ");
+
+  return `Khách mua ${chain} — theo thể lệ nhận ${pTot} nhưng cấu hình đang trả ${cTot} (lệch ${absDelta}). Theo anh/chị trường hợp này có hoàn ${cTot === "0đ" ? pTot : cTot} không?`;
 }
 
 function WitnessReceiptCard({
   witness,
   onSaveRegression,
+  savedRecently,
+  isPrimary,
 }: {
   witness: CounterexampleWitness;
-  onSaveRegression: (witness: CounterexampleWitness, title: string) => void;
+  onSaveRegression?: (witness: CounterexampleWitness, title: string) => void;
+  savedRecently: boolean;
+  isPrimary: boolean;
 }) {
+  const [copiedQuestion, setCopiedQuestion] = useState(false);
   const isBroken = witness.direction === "BROKEN_PROMISE";
-  const headerBg = isBroken
-    ? "border-rose-200 bg-rose-50/80 text-rose-950"
-    : "border-purple-200 bg-purple-50/80 text-purple-950";
-  const badgeStyle = isBroken ? "bg-rose-600 text-white" : "bg-purple-700 text-white";
-
+  const absDelta = Math.abs(witness.delta_vnd);
   const defaultTitle = isBroken
-    ? `Thất hứa ${formatVnd(Math.abs(witness.delta_vnd))} (${witness.transactions.length} đơn)`
-    : `Lỗ hổng chi lố ${formatVnd(Math.abs(witness.delta_vnd))} (${witness.transactions.length} đơn)`;
+    ? `Trả thiếu ${formatVnd(absDelta)} (${witness.transactions.length} đơn)`
+    : `Chi vượt ${formatVnd(absDelta)} (${witness.transactions.length} đơn)`;
+  const marketingQuestion = buildMarketingQuestion(witness);
+
+  const copyQuestion = () => {
+    if (typeof navigator !== "undefined") {
+      navigator.clipboard.writeText(marketingQuestion);
+      setCopiedQuestion(true);
+      setTimeout(() => setCopiedQuestion(false), 2000);
+    }
+  };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div
-        className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5 ${headerBg}`}
-      >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className={`rounded-md px-2.5 py-1 text-xs font-bold ${badgeStyle}`}>
-            {isBroken
-              ? "Khách nhận ít hơn thể lệ"
-              : "Cấu hình chi vượt thể lệ"}
+    <section
+      id={isPrimary ? "bang-chung-hoa-don" : undefined}
+      aria-label="Bằng chứng hóa đơn đối chiếu"
+      className="surface-card overflow-hidden"
+    >
+      {/* Receipt Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[13px] font-semibold text-[#0F172A]">
+            Bằng chứng hóa đơn đối chiếu
+          </h3>
+          <span
+            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+              isBroken
+                ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                : "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+            }`}
+          >
+            {isBroken ? "Khách nhận thiếu" : "Hệ thống chi vượt"}
           </span>
-          <span className="text-xs font-semibold">
-            Chuỗi phản ví dụ ngắn nhất: {witness.transactions.length} giao dịch · Lệch{" "}
-            <strong className="font-mono text-sm">
-              {formatVnd(Math.abs(witness.delta_vnd))}
-            </strong>
-          </span>
-          {witness.verified_by_python_oracle && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-300">
-              <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Đã tính lại số tiền
-            </span>
-          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onSaveRegression(witness, defaultTitle)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
-        >
-          <BookmarkPlus className="h-3.5 w-3.5 text-emerald-400" /> Lưu thành Bài Test Hồi Quy
-        </button>
+        <div className="flex items-center gap-2">
+          {witness.verified_by_python_oracle && (
+            <span className="hidden items-center gap-1 text-[11px] font-medium text-[#047857] sm:inline-flex">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Đã kiểm chéo độc lập
+            </span>
+          )}
+          {!isPrimary && onSaveRegression && (
+            <button
+              type="button"
+              onClick={() => onSaveRegression(witness, defaultTitle)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#0F172A] transition hover:border-slate-300 hover:bg-[#F8F9FB]"
+            >
+              {savedRecently ? (
+                <>
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[#047857]" /> Đã lưu hồi quy
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#475569]" /> Lưu kịch bản hồi quy
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-2 text-xs text-slate-600">
-        <strong className="text-slate-800">Cùng một khách hàng:</strong>
+      {/* Customer Profile Meta Bar */}
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-[#E6E8EC] bg-[#F8F9FB]/70 px-4 py-2 text-[11px] text-[#475569] sm:px-5">
+        <span className="font-medium text-[#0F172A]">Hồ sơ khách:</span>
         <span>
-          {witness.customer.is_new_user ? "Khách hàng mới" : "Khách hàng hiện hữu"}
+          {witness.customer.is_new_user ? "Khách mới" : "Khách hiện hữu"}
         </span>
-        <span>·</span>
+        <span className="text-[#CBD5E1]">·</span>
         <span>{witness.customer.kyc_verified ? "Đã eKYC" : "Chưa eKYC"}</span>
-        <span>·</span>
+        <span className="text-[#CBD5E1]">·</span>
         <span>
-          Liên kết NH:{" "}
-          {BANK_STATUS_LABELS[witness.customer.linked_bank_status ?? "LINKED_EXISTING"]}
+          {BANK_STATUS_LABELS[
+            witness.customer.linked_bank_status ?? "LINKED_EXISTING"
+          ]}
         </span>
-        <span>·</span>
-        <span>
-          Phân khúc: {SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}
-        </span>
+        <span className="text-[#CBD5E1]">·</span>
+        <span>{SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}</span>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Desktop Visual Receipt Table (`sm+`) */}
+      <div className="hidden sm:block">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <th className="px-5 py-3">Lịch sử giao dịch của khách</th>
-              <th className="px-4 py-3">Chi tiết đơn & Vòng đời</th>
-              <th className="px-4 py-3 text-right">Theo Thể lệ (Lời hứa)</th>
-              <th className="px-4 py-3 text-right">Theo Cấu hình (Hệ thống)</th>
-              <th className="px-5 py-3 text-right">Chênh lệch</th>
+            <tr className="border-b border-[#E6E8EC] text-[11px] font-medium text-[#94A3B8]">
+              <th className="px-5 py-2.5 font-medium">Chuỗi hóa đơn</th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                Theo thể lệ
+              </th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                Theo cấu hình
+              </th>
+              <th className="px-5 py-2.5 text-right font-medium">Chênh lệch</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-[#E6E8EC]/80">
             {witness.transactions.map((tx, i) => {
               const pStep = witness.promise_trace.steps[i];
               const cStep = witness.config_trace.steps[i];
-              const stepDiff =
-                (pStep?.final_net_reward ?? 0) - (cStep?.final_net_reward ?? 0);
+              const pReward = pStep?.final_net_reward ?? 0;
+              const cReward = cStep?.final_net_reward ?? 0;
+              const stepDiff = pReward - cReward;
 
               return (
-                <tr key={tx.tx_index ?? i} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3.5 font-bold text-slate-900">
-                    <div>Đơn #{tx.tx_index ?? i + 1}</div>
-                    <div className="mt-0.5 font-mono text-[11px] font-normal text-slate-500">
-                      Ngày {tx.created_day ?? 0} · Đặt{" "}
-                      {formatMinuteOfDay(tx.created_minute ?? 720)}
-                      {(tx.payment_lag_minutes ?? 0) > 0 &&
-                        ` (+${tx.payment_lag_minutes}p trễ thanh toán)`}
-                      {(tx.refund_lag_minutes ?? 0) > 0 &&
-                        ` (+${tx.refund_lag_minutes}p hoàn tiền xen kẽ)`}
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-3.5 text-slate-700">
-                    <div className="font-mono font-semibold text-slate-900">
-                      Giá gốc: {formatVnd(tx.gross_amount ?? 0)}
-                      {(tx.other_discount ?? 0) > 0 &&
-                        ` | Giảm phụ: -${formatVnd(tx.other_discount ?? 0)}`}
-                      {(tx.shipping_fee ?? 0) > 0 &&
-                        ` | Ship: +${formatVnd(tx.shipping_fee ?? 0)}`}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
-                        {CATEGORY_LABELS[tx.category ?? "ECOMMERCE"]}
+                <tr key={tx.tx_index ?? i} className="align-top">
+                  <td className="px-5 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold tabular-nums text-[#0F172A]">
+                        Đơn #{tx.tx_index ?? i + 1}
                       </span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
-                        {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]}
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                        {formatVnd(tx.gross_amount ?? 0)}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 font-semibold ${
+                        className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${
                           tx.status === "SUCCESS"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-100 text-amber-900"
+                            ? "bg-[#ECFDF5] text-[#047857]"
+                            : "bg-[#FFFBEB] text-[#B45309]"
                         }`}
                       >
                         {STATUS_LABELS[tx.status ?? "SUCCESS"]}
                         {(tx.refund_amount ?? 0) > 0 &&
-                          ` (${formatVnd(tx.refund_amount ?? 0)})`}
+                          ` ${formatVnd(tx.refund_amount ?? 0)}`}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
+                      <span className="tabular-nums">
+                        Ngày {tx.created_day ?? 0} ·{" "}
+                        {formatMinuteOfDay(tx.created_minute ?? 720)}
+                      </span>
+                      {(tx.payment_lag_minutes ?? 0) > 0 && (
+                        <span className="tabular-nums">
+                          · Trễ TT +{tx.payment_lag_minutes}p
+                        </span>
+                      )}
+                      {(tx.refund_lag_minutes ?? 0) > 0 && (
+                        <span className="tabular-nums">
+                          · Hoàn sau +{tx.refund_lag_minutes}p
+                        </span>
+                      )}
+                      {(tx.other_discount ?? 0) > 0 && (
+                        <span className="tabular-nums">
+                          · Giảm phụ -{formatVnd(tx.other_discount ?? 0)}
+                        </span>
+                      )}
+                      {(tx.shipping_fee ?? 0) > 0 && (
+                        <span className="tabular-nums">
+                          · Ship +{formatVnd(tx.shipping_fee ?? 0)}
+                        </span>
+                      )}
+                      <span>· {CATEGORY_LABELS[tx.category ?? "ECOMMERCE"]}</span>
+                      <span>
+                        · {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]}
                       </span>
                     </div>
                   </td>
 
-                  <td className="px-4 py-3.5 text-right">
-                    <div className="font-mono text-sm font-bold text-slate-900">
-                      {formatVnd(pStep?.final_net_reward ?? 0)}
+                  <td className="px-3 py-3 text-right">
+                    <div className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
+                      {formatVnd(pReward)}
                     </div>
                     {pStep?.rejection_or_adjustment_reasons?.[0] && (
-                      <div className="ml-auto mt-0.5 max-w-[240px] text-[11px] text-slate-500">
+                      <div className="ml-auto mt-0.5 max-w-[180px] text-[10.5px] leading-snug text-[#94A3B8]">
                         {pStep.rejection_or_adjustment_reasons[0]}
                       </div>
                     )}
                   </td>
 
-                  <td className="px-4 py-3.5 text-right">
-                    <div className="font-mono text-sm font-bold text-slate-900">
-                      {formatVnd(cStep?.final_net_reward ?? 0)}
+                  <td className="px-3 py-3 text-right">
+                    <div className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
+                      {formatVnd(cReward)}
                     </div>
                     {cStep?.rejection_or_adjustment_reasons?.[0] && (
-                      <div className="ml-auto mt-0.5 max-w-[240px] text-[11px] text-slate-500">
+                      <div className="ml-auto mt-0.5 max-w-[180px] text-[10.5px] leading-snug text-[#94A3B8]">
                         {cStep.rejection_or_adjustment_reasons[0]}
                       </div>
                     )}
                   </td>
 
-                  <td className="px-5 py-3.5 text-right font-mono text-sm font-bold">
+                  <td className="px-5 py-3 text-right font-mono text-[13px] font-semibold tabular-nums">
                     {stepDiff === 0 ? (
-                      <span className="text-slate-400">0đ</span>
-                    ) : stepDiff > 0 ? (
-                      <span className="text-rose-600">Thiếu {formatVnd(stepDiff)}</span>
+                      <span className="text-[#94A3B8]">0đ</span>
                     ) : (
-                      <span className="text-purple-700">
-                        Chi dư {formatVnd(Math.abs(stepDiff))}
+                      <span className="text-[#B91C1C]">
+                        {stepDiff > 0 ? "-" : "+"}
+                        {formatVnd(Math.abs(stepDiff))}
                       </span>
                     )}
                   </td>
@@ -212,27 +308,129 @@ function WitnessReceiptCard({
               );
             })}
           </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
-              <td colSpan={2} className="px-5 py-3 text-right uppercase text-slate-600">
-                Tổng tiền hoàn sau cùng:
-              </td>
-              <td className="px-4 py-3 text-right font-mono text-sm">
-                {formatVnd(witness.promise_trace.total_final_reward)}
-              </td>
-              <td className="px-4 py-3 text-right font-mono text-sm">
-                {formatVnd(witness.config_trace.total_final_reward)}
-              </td>
-              <td className="px-5 py-3 text-right font-mono text-sm">
-                <span className={isBroken ? "text-rose-600" : "text-purple-700"}>
-                  Lệch {formatVnd(Math.abs(witness.delta_vnd))}
-                </span>
-              </td>
-            </tr>
-          </tfoot>
         </table>
       </div>
-    </div>
+
+      {/* Mobile Receipt Timeline Cards (Zero Horizontal Overflow on 390px!) */}
+      <div className="divide-y divide-[#E6E8EC] sm:hidden">
+        {witness.transactions.map((tx, i) => {
+          const pStep = witness.promise_trace.steps[i];
+          const cStep = witness.config_trace.steps[i];
+          const pReward = pStep?.final_net_reward ?? 0;
+          const cReward = cStep?.final_net_reward ?? 0;
+          const stepDiff = pReward - cReward;
+
+          return (
+            <div key={tx.tx_index ?? i} className="space-y-2 px-4 py-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold tabular-nums text-[#0F172A]">
+                    Đơn #{tx.tx_index ?? i + 1}
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                    {formatVnd(tx.gross_amount ?? 0)}
+                  </span>
+                </div>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${
+                    tx.status === "SUCCESS"
+                      ? "bg-[#ECFDF5] text-[#047857]"
+                      : "bg-[#FFFBEB] text-[#B45309]"
+                  }`}
+                >
+                  {STATUS_LABELS[tx.status ?? "SUCCESS"]}
+                </span>
+              </div>
+
+              <div className="text-[11px] tabular-nums text-[#475569]">
+                Ngày {tx.created_day ?? 0} ·{" "}
+                {formatMinuteOfDay(tx.created_minute ?? 720)} ·{" "}
+                {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F8F9FB] px-2.5 py-2 text-[11px]">
+                <div>
+                  <div className="text-[#94A3B8]">Thể lệ</div>
+                  <div className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                    {formatVnd(pReward)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[#94A3B8]">Cấu hình</div>
+                  <div className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                    {formatVnd(cReward)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[#94A3B8]">Lệch</div>
+                  <div
+                    className={`font-mono font-semibold tabular-nums ${
+                      stepDiff === 0 ? "text-[#94A3B8]" : "text-[#B91C1C]"
+                    }`}
+                  >
+                    {stepDiff === 0
+                      ? "0đ"
+                      : `${stepDiff > 0 ? "-" : "+"}${formatVnd(Math.abs(stepDiff))}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bottom Financial Settlement Summary — Largest Focal Figure */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E8EC] bg-[#F8F9FB] px-4 py-3.5 sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+          <div>
+            <span className="text-[#475569]">Theo thể lệ: </span>
+            <strong className="font-mono text-sm font-semibold tabular-nums text-[#0F172A]">
+              {formatVnd(witness.promise_trace.total_final_reward)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-[#475569]">Theo cấu hình: </span>
+            <strong className="font-mono text-sm font-semibold tabular-nums text-[#0F172A]">
+              {formatVnd(witness.config_trace.total_final_reward)}
+            </strong>
+          </div>
+        </div>
+
+        <div className="flex items-baseline gap-2">
+          <span className="text-xs font-medium text-[#475569]">Chênh lệch</span>
+          <span className="font-mono text-xl font-bold tracking-tight tabular-nums text-[#B91C1C] sm:text-2xl">
+            {witness.delta_vnd > 0 ? "-" : "+"}
+            {formatVnd(absDelta)}
+          </span>
+        </div>
+      </div>
+
+      {/* Ready-to-Copy Question for Marketing / Legal */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E6E8EC] bg-white px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-1 items-start gap-2 text-xs text-[#475569]">
+          <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+          <p className="leading-relaxed">
+            <span className="font-medium text-[#0F172A]">Hỏi nhanh Marketing/Pháp chế:</span>{" "}
+            &ldquo;{marketingQuestion}&rdquo;
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={copyQuestion}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+        >
+          {copiedQuestion ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép
+            </>
+          ) : (
+            <>
+              <Copy className="h-3.5 w-3.5 text-[#475569]" /> Chép câu hỏi
+            </>
+          )}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -245,24 +443,27 @@ export function VerificationResultsPanel({
   onDeleteRegressionCase,
   onRunCiGate,
   ciGateResult,
+  measurement,
   readOnly = false,
 }: VerificationResultsPanelProps) {
   const [patchTab, setPatchTab] = useState<"CONFIG_FIX" | "PROMISE_REWRITE">(
     "CONFIG_FIX",
   );
   const [copiedLink, setCopiedLink] = useState(false);
-  const [showPytestModal, setShowPytestModal] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [runningCi, setRunningCi] = useState(false);
+  const [engineerOpen, setEngineerOpen] = useState(false);
+  const [engineerTab, setEngineerTab] = useState<EngineerTab>("PROOF_IR");
   const [exportLang, setExportLang] = useState<
     "PYTEST" | "JUNIT5" | "GOTEST" | "POSTMAN"
   >("PYTEST");
-  const [showRoundTrip, setShowRoundTrip] = useState(false);
-  const [showImpactSim, setShowImpactSim] = useState(false);
   const [ackUnmodeled, setAckUnmodeled] = useState(false);
   const [reviewerId, setReviewerId] = useState("");
 
-  // Reset manual orange-clause acknowledgement whenever the verified snapshot changes!
   useEffect(() => {
     setAckUnmodeled(false);
+    setSavedNotice(false);
   }, [result.run_id]);
 
   const {
@@ -270,22 +471,88 @@ export function VerificationResultsPanel({
     dual_patch,
     orphan_findings,
     roundtrip_translation,
-    blast_radius,
   } = result;
 
   const verdictStatus =
     verification.verdict_status ??
-    (verification.is_equivalent ? "EQUIVALENT_WITHIN_K" : "COUNTEREXAMPLE_FOUND");
+    (verification.is_equivalent
+      ? "EQUIVALENT_WITHIN_K"
+      : "COUNTEREXAMPLE_FOUND");
   const isInconclusive =
     verdictStatus === "INCONCLUSIVE_HORIZON_EXCEEDED" ||
     verdictStatus === "SOLVER_TIMEOUT_UNKNOWN";
   const hasUnmodeledWarning =
     (result.promise_spec.unmodeled_clauses?.length ?? 0) > 0 ||
-    (result.promise_spec.clause_coverage ?? []).some((c) => c.tier === "UNMODELED");
-  const requiresPolicyReview = hasUnmodeledWarning ||
-    result.promise_spec.compilation_degraded || result.config_spec.compilation_degraded ||
-    result.promise_spec.clause_coverage?.some(c => c.tier === "AMBIGUOUS");
-  const usedFallback = result.promise_spec.compilation_degraded || result.config_spec.compilation_degraded;
+    (result.promise_spec.clause_coverage ?? []).some(
+      (c) => c.tier === "UNMODELED",
+    );
+  const usedFallback = Boolean(
+    result.promise_spec.compilation_degraded ||
+      result.config_spec.compilation_degraded,
+  );
+  const requiresPolicyReview =
+    hasUnmodeledWarning ||
+    usedFallback ||
+    (result.promise_spec.clause_coverage ?? []).some(
+      (c) => c.tier === "AMBIGUOUS",
+    );
+
+  const primaryWitness =
+    verification.broken_promise_witness ?? verification.promo_exploit_witness;
+  const maxAbsDelta = Math.max(
+    Math.abs(verification.broken_promise_witness?.delta_vnd ?? 0),
+    Math.abs(verification.promo_exploit_witness?.delta_vnd ?? 0),
+  );
+
+  // Determine calm semantic verdict tone
+  const isBlocked =
+    ciGateResult?.gate_decision === "BLOCK_RELEASE" ||
+    (!verification.is_equivalent && !isInconclusive);
+  const isReview =
+    !isBlocked &&
+    (ciGateResult?.gate_decision === "REVIEW_REQUIRED" ||
+      isInconclusive ||
+      requiresPolicyReview);
+
+  const verdictTheme = isBlocked
+    ? {
+        card: "border-[#FECACA] bg-[#FEF2F2]",
+        dot: "bg-[#DC2626] animate-pulse",
+        badge: "border-[#FECACA] bg-white text-[#B91C1C]",
+        title:
+          maxAbsDelta > 0
+            ? `Chặn phát hành · Lệch ${formatVnd(maxAbsDelta)}/khách`
+            : "Chặn phát hành · Phát hiện sai lệch",
+        subtitle:
+          verification.risk_type === "BROKEN_PROMISE"
+            ? "Khách hàng nhận ít tiền hoàn hơn cam kết trên thể lệ. Cần vá cấu hình hoặc sửa thể lệ trước khi lên sóng."
+            : verification.risk_type === "PROMO_EXPLOIT"
+              ? "Cấu hình chi vượt mức cam kết trên thể lệ, có rủi ro rò rỉ ngân sách khuyến mãi."
+              : "Tồn tại cả trường hợp khách nhận thiếu và trường hợp hệ thống chi vượt thể lệ.",
+      }
+    : isReview
+      ? {
+          card: "border-[#FDE68A] bg-[#FFFBEB]",
+          dot: "bg-[#D97706]",
+          badge: "border-[#FDE68A] bg-white text-[#B45309]",
+          title: isInconclusive
+            ? "Cần rà soát · Chưa đủ phạm vi kết luận"
+            : usedFallback
+              ? "Cần rà soát · Đang dùng chế độ dự phòng"
+              : "Cần rà soát · Còn điều khoản cần xác nhận",
+          subtitle: isInconclusive
+            ? "Giới hạn lượt của chiến dịch vượt phạm vi kiểm tra hiện tại. Hãy tăng số đơn kiểm tra (K) để khẳng định chắc chắn."
+            : usedFallback
+              ? "AI chưa phản hồi ở lượt đọc này. Vui lòng rà soát lại điều kiện quy tắc dự phòng trước khi phát hành."
+              : "Phần công thức đã mô hình hóa khớp nhau, nhưng thể lệ vẫn còn điều khoản ngoài cấu hình hoặc mâu thuẫn cần người duyệt chốt.",
+        }
+      : {
+          card: "border-[#A7F3D0] bg-[#ECFDF5]",
+          dot: "bg-[#059669]",
+          badge: "border-[#A7F3D0] bg-white text-[#047857]",
+          title: "An toàn phát hành · Khớp thể lệ",
+          subtitle: `Không phát hiện sai lệch tiền giữa thể lệ và cấu hình trong phạm vi ${verification.max_tx_horizon_checked} giao dịch liên tiếp.`,
+        };
 
   const shareUrl =
     typeof window !== "undefined"
@@ -300,564 +567,762 @@ export function VerificationResultsPanel({
     }
   };
 
-  const bannerStyle = isInconclusive
-    ? "border-amber-400 bg-amber-50/90"
-    : verification.is_equivalent
-      ? requiresPolicyReview
-        ? "border-amber-400 bg-amber-50/90"
-        : "border-emerald-400 bg-emerald-50/80"
-      : verification.risk_type === "BROKEN_PROMISE"
-        ? "border-rose-400 bg-rose-50/80"
-        : verification.risk_type === "PROMO_EXPLOIT"
-          ? "border-purple-400 bg-purple-50/80"
-          : "border-amber-400 bg-amber-50/80";
+  const handleSaveWitness = async (w: CounterexampleWitness, title: string) => {
+    await onSaveWitnessToRegression(w, title);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2500);
+  };
+
+  const handleTriggerCi = async () => {
+    setRunningCi(true);
+    try {
+      await onRunCiGate(ackUnmodeled, reviewerId.trim() || undefined);
+    } finally {
+      setRunningCi(false);
+    }
+  };
+
+  const savedCaseCount = regressionSuite?.cases.length ?? 0;
 
   return (
-    <div className="space-y-5">
-      {/* Top Verdict Banner (Bounded-K Honest Framing) */}
-      <div className={`rounded-2xl border-2 p-5 shadow-sm ${bannerStyle}`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            {isInconclusive || (verification.is_equivalent && requiresPolicyReview) ? (
-              <AlertTriangle className="h-8 w-8 shrink-0 text-amber-600" />
-            ) : verification.is_equivalent ? (
-              <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-600" />
-            ) : (
-              <ShieldAlert className="h-8 w-8 shrink-0 text-rose-600" />
-            )}
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-extrabold text-slate-900">
-                  {isInconclusive
-                    ? `Chưa thể kết luận trong phạm vi đã kiểm tra`
-                    : verification.is_equivalent
-                      ? requiresPolicyReview
-                        ? "Còn điều kiện cần người duyệt"
-                        : `Cùng số tiền trong phạm vi ${verification.max_tx_horizon_checked} giao dịch`
-                      : verification.risk_type === "BROKEN_PROMISE"
-                        ? "Khách nhận ít hơn thể lệ"
-                        : verification.risk_type === "PROMO_EXPLOIT"
-                          ? "Cấu hình chi vượt thể lệ"
-                          : "Có trường hợp khách nhận thiếu và trường hợp hệ thống chi thừa"}
-                </h3>
-              </div>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
-                {isInconclusive
-                  ? "Cần người duyệt kiểm tra thêm trước khi phát hành."
-                  : verification.is_equivalent && requiresPolicyReview
-                    ? "Hai cấu hình cho cùng số tiền trong phần đã mô hình hóa. Hãy xem các điều kiện cần xác nhận trước khi phát hành."
-                    : verification.is_equivalent
-                      ? "Thể lệ và cấu hình cho cùng số tiền trong phạm vi đã kiểm tra."
-                      : "Xem từng hóa đơn bên dưới để biết số tiền thay đổi ở đơn nào."}
-              </p>
-              {usedFallback && <p className="mt-2 rounded-md bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-950">
-                Lượt đọc AI chưa hoàn tất. Hệ thống dùng bộ quy tắc dự phòng và yêu cầu người duyệt trước khi phát hành.
-              </p>}
-              <details className="mt-2 text-xs text-slate-600">
-                <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
-                <p className="my-2">Z3 {verification.solve_time_ms} ms · K ≤ {verification.max_tx_horizon_checked} · đối chứng Python Oracle trên phản ví dụ.</p>
-                {verification.soundness_notice_vi && <p className="my-2">{verification.soundness_notice_vi}</p>}
-                {dual_patch.executive_summary_vi && <p className="my-2">{dual_patch.executive_summary_vi}</p>}
-                <p className="mt-2">Đầu vào {result.input_source_mode === "PRESET_CURATED_IR"
-                    ? "IR chuẩn hóa của Preset mẫu"
-                    : `biên dịch từ văn bản (${result.compiler_engine_used ?? "compiler"})`}</p>
-                {result.promise_spec_hash && (
-                  <p className="break-all">
-                    Phiên bản IR: #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
-                  </p>
-                )}
-              </details>
+    <div className="space-y-4">
+      {/* 1. HERO VERDICT CARD — Calm, Decisive, Above The Fold */}
+      <section
+        id="the-phan-quyet"
+        aria-live="polite"
+        className={`rounded-xl border p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5 ${verdictTheme.card}`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${verdictTheme.badge}`}
+              >
+                <span className={`h-2 w-2 rounded-full ${verdictTheme.dot}`} />
+                {isBlocked
+                  ? "Rủi ro sai lệch"
+                  : isReview
+                    ? "Cần duyệt thủ công"
+                    : "Khớp hoàn toàn"}
+              </span>
+              {ciGateResult && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                    ciGateResult.gate_decision === "PASS"
+                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                      : ciGateResult.gate_decision === "REVIEW_REQUIRED"
+                        ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                        : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                  }`}
+                >
+                  CI: {ciGateResult.gate_decision}
+                </span>
+              )}
             </div>
+
+            <h2 className="mt-2 text-lg font-bold tracking-tight tabular-nums text-[#0F172A] sm:text-xl">
+              {verdictTheme.title}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#475569] sm:text-[13px]">
+              {verdictTheme.subtitle}
+            </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={copyPermalink}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#475569] transition hover:text-[#0F172A]"
+              title="Sao chép liên kết biên bản kiểm duyệt"
             >
               {copiedLink ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" /> Đã chép Permalink
+                  <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" /> Chép Link Phiên
+                  <Copy className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Chia sẻ</span>
                 </>
               )}
             </button>
-            <Link
-              href={`/runs/${result.run_id}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              title="Mở trang Permalink độc lập"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
+            {!readOnly && (
+              <Link
+                href={`/runs/${result.run_id}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] bg-white text-[#475569] transition hover:text-[#0F172A]"
+                title="Mở biên bản kiểm duyệt độc lập"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
         </div>
-      </div>
 
-      {/* Counterexample Receipt Tables (Primary Evidence First!) */}
+        {/* Inline Orange-Clause Sign-Off when relevant */}
+        {hasUnmodeledWarning && (
+          <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-[#FDE68A] bg-white/80 px-3 py-2 text-xs font-medium text-[#B45309]">
+            <input
+              type="checkbox"
+              checked={ackUnmodeled}
+              onChange={(e) => setAckUnmodeled(e.target.checked)}
+              className="rounded border-amber-400"
+            />
+            <span>
+              Tôi đã rà soát thủ công các điều khoản ngoài phạm vi cấu hình (màu cam)
+            </span>
+          </label>
+        )}
+
+        {/* Primary Action Bar */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          {!verification.is_equivalent &&
+            !isInconclusive &&
+            !readOnly &&
+            onApplyConfigPatch && (
+              <button
+                type="button"
+                onClick={() => onApplyConfigPatch(dual_patch.patched_config_spec)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                Áp dụng bản vá cấu hình
+              </button>
+            )}
+
+          {primaryWitness && (
+            <button
+              type="button"
+              onClick={() =>
+                void handleSaveWitness(
+                  primaryWitness,
+                  `${primaryWitness.direction === "BROKEN_PROMISE" ? "Trả thiếu" : "Chi vượt"} ${formatVnd(Math.abs(primaryWitness.delta_vnd))} (${primaryWitness.transactions.length} đơn)`,
+                )
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+            >
+              {savedNotice ? (
+                <>
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[#047857]" />
+                  Đã lưu hồi quy ({savedCaseCount})
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#475569]" />
+                  Lưu kịch bản hồi quy
+                  {savedCaseCount > 0 ? ` (${savedCaseCount})` : ""}
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleTriggerCi()}
+            disabled={runningCi}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition disabled:opacity-50 ${
+              verification.is_equivalent || readOnly
+                ? "bg-[#111827] text-white hover:bg-[#1F2937]"
+                : "border border-[#E6E8EC] bg-white text-[#0F172A] hover:bg-[#F8F9FB]"
+            }`}
+          >
+            <Play className="h-3.5 w-3.5" />
+            {runningCi ? "Đang chấm CI…" : "Chạy cổng CI"}
+          </button>
+        </div>
+
+        {/* Inline CI Gate Result Strip */}
+        {ciGateResult && (
+          <div
+            role="status"
+            className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              ciGateResult.gate_decision === "PASS"
+                ? "border-[#A7F3D0] bg-white text-[#047857]"
+                : ciGateResult.gate_decision === "REVIEW_REQUIRED"
+                  ? "border-[#FDE68A] bg-white text-[#B45309]"
+                  : "border-[#FECACA] bg-white text-[#B91C1C]"
+            }`}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              {ciGateResult.gate_decision === "PASS" ? (
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+              ) : ciGateResult.gate_decision === "REVIEW_REQUIRED" ? (
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertOctagon className="h-4 w-4 shrink-0" />
+              )}
+              <span>
+                {ciGateResult.gate_decision === "PASS"
+                  ? "Đạt cổng phát hành (PASS)"
+                  : ciGateResult.gate_decision === "REVIEW_REQUIRED"
+                    ? "Yêu cầu duyệt thủ công (REVIEW_REQUIRED)"
+                    : "Chặn phát hành (BLOCK_RELEASE)"}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-[#475569]">
+              <span>
+                Hồi quy: {ciGateResult.regression_passed_count} đạt ·{" "}
+                {ciGateResult.regression_failed_count} trượt
+              </span>
+              {ciGateResult.audit_id && (
+                <span className="hidden font-mono text-[#94A3B8] sm:inline">
+                  {ciGateResult.audit_id}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 2. THE SIGNATURE PROOF — VISUAL RECEIPT DIFF */}
       {verification.broken_promise_witness && (
         <WitnessReceiptCard
           witness={verification.broken_promise_witness}
-          onSaveRegression={onSaveWitnessToRegression}
+          onSaveRegression={(w, t) => void handleSaveWitness(w, t)}
+          savedRecently={savedNotice}
+          isPrimary={true}
         />
       )}
       {verification.promo_exploit_witness && (
         <WitnessReceiptCard
           witness={verification.promo_exploit_witness}
-          onSaveRegression={onSaveWitnessToRegression}
+          onSaveRegression={(w, t) => void handleSaveWitness(w, t)}
+          savedRecently={savedNotice}
+          isPrimary={!verification.broken_promise_witness}
         />
       )}
 
-      {/* Round-Trip Plain-Vietnamese Back-Translation & Semantic Diff */}
-      {roundtrip_translation && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                🔍 Kiểm chứng Dịch Ngược Tiếng Việt Bình Dân (
-                {roundtrip_translation.semantic_diffs.length} chiều khác biệt)
-              </h4>
-              <p className="text-xs text-slate-500">
-                Đối chiếu trực tiếp cách hệ thống đang hiểu Thể lệ và Cấu hình bằng ngôn ngữ nghiệp vụ
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {blast_radius && !verification.is_equivalent && (
-                <button
-                  type="button"
-                  onClick={() => setShowImpactSim(!showImpactSim)}
-                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  {showImpactSim
-                    ? "Ẩn ước tính tác động giả định"
-                    : "Ước tính tác động giả định (What-If)"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowRoundTrip(!showRoundTrip)}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-              >
-                {showRoundTrip
-                  ? "Thu gọn 7 chiều diễn giải"
-                  : "Xem đầy đủ 7 chiều diễn giải"}
-              </button>
-            </div>
-          </div>
-
-          {roundtrip_translation.semantic_diffs.length > 0 && (
-            <div className="mt-3 space-y-2">
-              {roundtrip_translation.semantic_diffs.map((d) => (
-                <div
-                  key={d.dimension_id}
-                  className="grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs md:grid-cols-12"
-                >
-                  <div className="font-bold text-slate-900 md:col-span-2">
-                    {d.dimension_title_vi}
-                  </div>
-                  <div className="text-emerald-900 md:col-span-5">
-                    <span className="font-bold">Thể lệ đang hiểu:</span> {d.promise_plain_vi}
-                  </div>
-                  <div className="text-rose-900 md:col-span-5">
-                    <span className="font-bold">Cấu hình đang cài:</span> {d.config_plain_vi}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {showRoundTrip && (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
-              {roundtrip_translation.promise_bullets.map((b) => (
-                <div
-                  key={b.dimension_id}
-                  className="rounded-lg border border-slate-200 bg-slate-50 p-2.5"
-                >
-                  <div className="font-bold text-slate-800">{b.dimension_title_vi}</div>
-                  <div className="mt-0.5 text-slate-700">{b.plain_vi}</div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {showImpactSim && blast_radius && (
-            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-900 p-3.5 text-xs text-white">
-              <div className="text-[11px] text-slate-400">
-                *Mô phỏng What-If trên tham số giả định (Quỹ mẫu{" "}
-                {formatVnd(blast_radius.assumptions.campaign_budget_vnd ?? 200000000)}, lưu lượng{" "}
-                {blast_radius.assumptions.expected_orders_per_hour ?? 3000} đơn/giờ — chỉ dùng tham khảo độ nhạy):
-              </div>
-              <div className="mt-1 font-bold text-emerald-300">
-                {blast_radius.executive_headline_vi}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Bidirectional Orphan Clauses & Hidden Config Guards */}
-      {orphan_findings.length > 0 && (
-        <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4">
-          <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-orange-900">
-            <AlertTriangle className="h-4 w-4 text-orange-600" />
-            <span>
-              Điều khoản Ngoài Mô Hình (Màu Cam) & Điều kiện Ẩn Cần Người Duyệt (
-              {orphan_findings.length})
-            </span>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {orphan_findings.map((f, idx) => (
-              <div
-                key={`${f.field_path}-${idx}`}
-                className="rounded-xl border border-orange-200 bg-white p-3 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                      f.direction === "HIDDEN_GUARD_IN_CONFIG"
-                        ? "bg-rose-100 text-rose-800"
-                        : "bg-orange-100 text-orange-800"
-                    }`}
-                  >
-                    {f.direction === "HIDDEN_GUARD_IN_CONFIG"
-                      ? "CẤU HÌNH ÂM THẦM CHẶN (Thể lệ không ghi)"
-                      : "ĐIỀU KHOẢN NGOÀI MÔ HÌNH / CHƯA CÀI"}
-                  </span>
-                </div>
-                <p className="mt-1.5 font-semibold text-slate-900">{f.message_vi}</p>
-                <p className="mt-1 text-slate-600">→ {f.action_recommendation_vi}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Closed-Loop Verified Dual Auto-Patch Viewer (`P2.5`) */}
+      {/* 3. DUAL PATCH PROPOSAL — GitHub-Style Diff */}
       {!verification.is_equivalent && !isInconclusive && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+        <section className="surface-card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
             <div className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-emerald-600" />
-              <h3 className="text-sm font-bold text-slate-900">
-                Cách sửa đã kiểm tra trên tối đa {verification.max_tx_horizon_checked} giao dịch
+              <Wrench className="h-3.5 w-3.5 text-[#475569]" />
+              <h3 className="text-[13px] font-semibold text-[#0F172A]">
+                Đề xuất vá 2 chiều
               </h3>
             </div>
-            <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+            <div className="inline-flex rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setPatchTab("CONFIG_FIX")}
-                className={`rounded-md px-3 py-1 transition ${
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
                   patchTab === "CONFIG_FIX"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600"
+                    ? "bg-white text-[#0F172A] shadow-sm"
+                    : "text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
-                Cách 1: Vá Cấu hình theo Thể lệ
+                Sửa cấu hình
               </button>
               <button
                 type="button"
                 onClick={() => setPatchTab("PROMISE_REWRITE")}
-                className={`rounded-md px-3 py-1 transition ${
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
                   patchTab === "PROMISE_REWRITE"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600"
+                    ? "bg-white text-[#0F172A] shadow-sm"
+                    : "text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
-                Cách 2: Viết lại Thể lệ khớp Cấu hình
+                Viết lại thể lệ
               </button>
             </div>
           </div>
 
-          {patchTab === "CONFIG_FIX" ? (
-            <div className="mt-4 space-y-3">
-              {roundtrip_translation?.semantic_diffs.map((diff) => (
-                <div key={diff.dimension_id} className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
-                  <p className="font-bold text-slate-900">{diff.dimension_title_vi}</p>
-                  <p className="text-slate-700">Đang cài {diff.config_plain_vi}</p>
-                  <p className="text-emerald-900">Sửa thành {diff.promise_plain_vi}</p>
-                </div>
-              ))}
-              <details className="text-xs text-slate-600">
-                <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
-                <ul className="mt-2 space-y-1">
-                  {dual_patch.field_diffs.map((diff) => (
-                    <li key={diff.field_path}>
-                      <code className="break-all">{diff.field_path} · {JSON.stringify(diff.config_value)} → {JSON.stringify(diff.promise_value)}</code>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <span className="text-xs font-medium text-emerald-700">
-                  {dual_patch.config_patch_verified_equivalent
-                    ? `✓ Đã đối chiếu lại với thể lệ (số giao dịch ≤ ${verification.max_tx_horizon_checked})`
-                    : "Chưa xác nhận được bản vá trong phạm vi đang kiểm tra. Hãy mở rộng lịch sử đối chiếu."}
-                </span>
-                {!readOnly && onApplyConfigPatch ? (
-                  <button
-                    type="button"
-                    onClick={() => onApplyConfigPatch(dual_patch.patched_config_spec)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Áp dụng Bản vá Cấu hình & Chạy lại
-                  </button>
+          <div className="p-4 sm:px-5">
+            {patchTab === "CONFIG_FIX" ? (
+              <div className="space-y-2.5">
+                {roundtrip_translation &&
+                roundtrip_translation.semantic_diffs.length > 0 ? (
+                  roundtrip_translation.semantic_diffs.map((diff) => (
+                    <div
+                      key={diff.dimension_id}
+                      className="overflow-hidden rounded-lg border border-[#E6E8EC] text-xs"
+                    >
+                      <div className="border-b border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1.5 text-[11px] font-semibold text-[#475569]">
+                        {diff.dimension_title_vi}
+                      </div>
+                      <div className="bg-[#FEF2F2]/80 px-3 py-2 text-[#B91C1C]">
+                        <span className="mr-2 font-mono font-bold">-</span>
+                        {diff.config_plain_vi}
+                      </div>
+                      <div className="border-t border-[#E6E8EC]/60 bg-[#ECFDF5]/80 px-3 py-2 text-[#047857]">
+                        <span className="mr-2 font-mono font-bold">+</span>
+                        {diff.promise_plain_vi}
+                      </div>
+                    </div>
+                  ))
                 ) : (
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    Chế độ xem ảnh chụp cố định (Permalink) — quay về Ops Studio để chỉnh sửa
-                  </span>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-3">
-              <p className="text-xs text-slate-600">
-                Nếu Cấu hình hiện tại mới đúng là chủ đích ngân sách của công ty, dưới đây là
-                bản dự thảo Thể lệ tiếng Việt viết lại theo Cấu hình:
-              </p>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-sm leading-relaxed text-slate-900">
-                {dual_patch.rewritten_promise_text_vi}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {dual_patch.promise_patch_verified_equivalent ? (
-                  <span className="text-xs font-semibold text-emerald-700">
-                    ✓ Đã biên dịch ngược lại câu văn này từ đầu & xác nhận khớp cấu hình
-                  </span>
-                ) : (
-                  <span className="text-xs font-semibold text-amber-800">
-                    Cần người duyệt kiểm tra câu chữ. Thể lệ gốc được giữ cho đến khi xác nhận được bản thay thế.
-                  </span>
-                )}
-                {!readOnly && onApplyPromisePatch && dual_patch.promise_patch_verified_equivalent && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onApplyPromisePatch(
-                        dual_patch.rewritten_promise_text_vi,
-                        dual_patch.patched_promise_spec,
-                      )
-                    }
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800"
-                  >
-                    Cập nhật Thể lệ theo bản viết lại & Biên dịch lại
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Regression Test Suite & CI/CD Pre-Publish Gate (`P3.2` & `P4.4`) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Bài kiểm thử hồi quy và kiểm tra phát hành ({regressionSuite?.cases.length ?? 0}{" "}
-              ca đã khóa)
-            </h3>
-            <p className="text-xs text-slate-500">
-              Đối chiếu thể lệ và cấu hình hiện tại, rồi chạy lại những tình huống đã lưu.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {hasUnmodeledWarning && (
-              <>
-                <label className="flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-950">
-                  <input
-                    type="checkbox"
-                    checked={ackUnmodeled}
-                    onChange={(e) => setAckUnmodeled(e.target.checked)}
-                  />
-                  Đã duyệt thủ công mệnh đề màu cam
-                </label>
-              </>
-            )}
-            {regressionSuite && regressionSuite.cases.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowPytestModal(!showPytestModal)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <FileCode2 className="h-3.5 w-3.5" />{" "}
-                {showPytestModal
-                  ? "Ẩn mã Test xuất ra"
-                  : "Xuất Test Độc Lập (Pytest / Java / Go / Postman)"}
-              </button>
-            )}
-            <input
-              type="text"
-              value={reviewerId}
-              onChange={(e) => setReviewerId(e.target.value)}
-              placeholder="Mã người duyệt (tùy chọn)"
-              aria-label="Mã người duyệt"
-              className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => onRunCiGate(ackUnmodeled, reviewerId.trim() || undefined)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-            >
-              <Play className="h-3.5 w-3.5 text-emerald-400" /> Kiểm tra trước khi phát hành
-            </button>
-          </div>
-        </div>
-
-        {ciGateResult && (
-          <div role="status"
-            className={`mt-3.5 rounded-xl border p-3 text-xs font-semibold ${
-              ciGateResult.gate_decision === "PASS"
-                ? "border-emerald-300 bg-emerald-50 text-emerald-950"
-                : ciGateResult.gate_decision === "REVIEW_REQUIRED"
-                  ? "border-amber-400 bg-amber-50 text-amber-950"
-                  : "border-rose-300 bg-rose-50 text-rose-950"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {ciGateResult.gate_decision === "PASS" ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                ) : ciGateResult.gate_decision === "REVIEW_REQUIRED" ? (
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
-                ) : (
-                  <AlertOctagon className="h-4 w-4 text-rose-600" />
-                )}
-                <strong>
-                  {ciGateResult.gate_decision === "PASS" ? "Đạt phạm vi đã kiểm tra"
-                    : ciGateResult.gate_decision === "REVIEW_REQUIRED" ? "Cần người duyệt" : "Chặn phát hành"}
-                  {" · "}{ciGateResult.gate_decision}
-                </strong>
-              </div>
-              <span className="text-[11px] opacity-80">
-                Hồi quy{" "}
-                {ciGateResult.regression_passed_count} đạt /{" "}
-                {ciGateResult.regression_failed_count} trượt
-              </span>
-            </div>
-            <details className="mt-2">
-              <summary className="cursor-pointer">Chi tiết kỹ thuật cho Kỹ sư</summary>
-              <p className="mt-2">{ciGateResult.gate_reason_vi}</p>
-              {ciGateResult.audit_id && <p className="mt-1">Nhật ký {ciGateResult.audit_id}</p>}
-              {ciGateResult.verified_reviewer && <p className="mt-1">Người duyệt {ciGateResult.verified_reviewer}</p>}
-              <p className="mt-1 break-all">Mã phiên bản #{ciGateResult.promise_spec_hash} ↔ #{ciGateResult.config_spec_hash}</p>
-            </details>
-          </div>
-        )}
-
-        {regressionSuite && regressionSuite.cases.length > 0 ? (
-          <div className="mt-3 space-y-2">
-            {regressionSuite.cases.map((c) => {
-              const outcome = result.regression_outcomes.find(
-                (o) => o.test_id === c.test_id,
-              );
-              return (
-                <div
-                  key={c.test_id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <code className="font-mono text-[11px] text-slate-500">
-                      {c.test_id}
-                    </code>
-                    <span className="font-semibold text-slate-800">{c.title}</span>
-                    <span className="font-mono text-slate-600">
-                      (Kỳ vọng theo Thể lệ: {formatVnd(c.expected_final_reward_vnd)})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {outcome && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          outcome.passed
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-rose-100 text-rose-800"
-                        }`}
+                  <div className="space-y-1.5 font-mono text-xs">
+                    {dual_patch.field_diffs.map((d) => (
+                      <div
+                        key={d.field_path}
+                        className="overflow-hidden rounded-lg border border-[#E6E8EC]"
                       >
-                        {outcome.passed
-                          ? "PASS"
-                          : `FAIL (Hệ thống trả ${formatVnd(outcome.actual_final_reward_vnd)})`}
-                      </span>
-                    )}
+                        <div className="border-b border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1 text-[11px] text-[#475569]">
+                          {d.field_path}
+                        </div>
+                        <div className="bg-[#FEF2F2]/80 px-3 py-1.5 text-[#B91C1C]">
+                          - {JSON.stringify(d.config_value)}
+                        </div>
+                        <div className="bg-[#ECFDF5]/80 px-3 py-1.5 text-[#047857]">
+                          + {JSON.stringify(d.promise_value)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5">
+                  <span className="text-xs font-medium text-[#047857]">
+                    {dual_patch.config_patch_verified_equivalent
+                      ? `Đã đối chiếu lại — bản vá khớp thể lệ (K ≤ ${verification.max_tx_horizon_checked})`
+                      : "Cần mở rộng phạm vi kiểm tra để xác nhận hoàn toàn bản vá."}
+                  </span>
+                  {!readOnly && onApplyConfigPatch && (
                     <button
                       type="button"
-                      onClick={() => onDeleteRegressionCase(c.test_id)}
-                      className="text-slate-400 hover:text-rose-600"
-                      title="Xóa bài test"
+                      onClick={() =>
+                        onApplyConfigPatch(dual_patch.patched_config_spec)
+                      }
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Áp dụng & kiểm tra lại
                     </button>
-                  </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="mt-3 text-xs text-slate-400">
-            Chưa có bài kiểm thử hồi quy nào cho chiến dịch này. Khi phát hiện phản ví dụ ở trên, bấm
-            &ldquo;Lưu thành Bài Test Hồi Quy&rdquo; để khóa kịch bản đó lại.
-          </p>
-        )}
-
-        {showPytestModal && regressionSuite && (
-          <div className="mt-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-                {(
-                  [
-                    ["PYTEST", "Python (pytest độc lập)"],
-                    ["JUNIT5", "Java 21 (JUnit 5 độc lập)"],
-                    ["GOTEST", "Golang (go test độc lập)"],
-                    ["POSTMAN", "Postman Collection v2.1"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setExportLang(k)}
-                    className={`rounded-md px-2.5 py-1 transition ${
-                      exportLang === k
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-600 hover:text-slate-900"
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-[#475569]">
+                  Nếu cấu hình hệ thống hiện tại mới là chủ đích ngân sách, dùng câu thể lệ đề xuất sau để cập nhật cho Marketing:
+                </p>
+                <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3.5 text-[13px] leading-relaxed text-[#0F172A]">
+                  {dual_patch.rewritten_promise_text_vi}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`text-xs font-medium ${
+                      dual_patch.promise_patch_verified_equivalent
+                        ? "text-[#047857]"
+                        : "text-[#B45309]"
                     }`}
                   >
-                    {label}
-                  </button>
-                ))}
+                    {dual_patch.promise_patch_verified_equivalent
+                      ? "Đã biên dịch ngược lại từ đầu và xác nhận khớp cấu hình."
+                      : "Còn điều khoản cần rà soát thủ công trước khi thay thế nguyên văn."}
+                  </span>
+                  {!readOnly &&
+                    onApplyPromisePatch &&
+                    dual_patch.promise_patch_verified_equivalent && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onApplyPromisePatch(
+                            dual_patch.rewritten_promise_text_vi,
+                            dual_patch.patched_promise_spec,
+                          )
+                        }
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+                      >
+                        Cập nhật thể lệ & kiểm tra lại
+                      </button>
+                    )}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const activeCode =
-                    exportLang === "PYTEST"
-                      ? regressionSuite.pytest_code
-                      : exportLang === "JUNIT5"
-                        ? (regressionSuite.junit5_java_code ?? "")
-                        : exportLang === "GOTEST"
-                          ? (regressionSuite.go_test_code ?? "")
-                          : (regressionSuite.postman_collection_json ?? "");
-                  if (typeof navigator !== "undefined") {
-                    navigator.clipboard.writeText(activeCode);
-                  }
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* 4. ORPHAN CLAUSES & HIDDEN CONFIG GUARDS (only when present) */}
+      {orphan_findings.length > 0 && (
+        <section className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/70 p-4">
+          <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Điều khoản ngoài cấu hình & điều kiện ẩn ({orphan_findings.length})
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {orphan_findings.map((f, idx) => (
+              <div
+                key={`${f.field_path}-${idx}`}
+                className="rounded-lg border border-[#FDE68A]/80 bg-white p-3 text-xs"
               >
-                <Copy className="h-3.5 w-3.5" /> Sao chép mã
-              </button>
+                <span
+                  className={`inline-block rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                    f.direction === "HIDDEN_GUARD_IN_CONFIG"
+                      ? "bg-[#FEF2F2] text-[#B91C1C]"
+                      : "bg-[#FFFBEB] text-[#B45309]"
+                  }`}
+                >
+                  {f.direction === "HIDDEN_GUARD_IN_CONFIG"
+                    ? "Cấu hình âm thầm chặn"
+                    : "Ngoài phạm vi mô hình"}
+                </span>
+                <p className="mt-1.5 font-medium text-[#0F172A]">
+                  {f.message_vi}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#475569]">
+                  {f.action_recommendation_vi}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 5. PROGRESSIVE DISCLOSURE — ENGINEER & AUDIT LAYER (CLOSED BY DEFAULT) */}
+      <section className="surface-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setEngineerOpen((prev) => !prev)}
+          aria-expanded={engineerOpen}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-[#F8F9FB] sm:px-5"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold text-[#0F172A]">
+              Lớp kỹ thuật chuyên sâu & xuất kiểm thử
+            </span>
+            <span className="rounded-md border border-[#E6E8EC] bg-[#F8F9FB] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#475569]">
+              {verification.solve_time_ms} ms · {savedCaseCount} ca hồi quy
+            </span>
+          </div>
+          {engineerOpen ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+          )}
+        </button>
+
+        {engineerOpen && (
+          <div className="border-t border-[#E6E8EC] p-4 sm:px-5">
+            {/* 4 Clean Sub-tabs */}
+            <div className="flex flex-wrap gap-1 border-b border-[#E6E8EC] pb-3 text-xs">
+              {(
+                [
+                  ["PROOF_IR", "Chứng minh toán học & IR"],
+                  ["AI_VS_GRAMMAR", "So sánh AI vs Grammar"],
+                  [
+                    "REGRESSION_EXPORT",
+                    `Xuất test hồi quy (${savedCaseCount})`,
+                  ],
+                  ["AUDIT", "Dấu vết kiểm toán"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setEngineerTab(key)}
+                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                    engineerTab === key
+                      ? "bg-[#111827] text-white"
+                      : "text-[#475569] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 font-mono text-[11px] text-emerald-300">
-              {exportLang === "PYTEST"
-                ? regressionSuite.pytest_code
-                : exportLang === "JUNIT5"
-                  ? regressionSuite.junit5_java_code
-                  : exportLang === "GOTEST"
-                    ? regressionSuite.go_test_code
-                    : regressionSuite.postman_collection_json}
-            </pre>
+
+            {/* Tab 1: Proof & IR */}
+            {engineerTab === "PROOF_IR" && (
+              <div className="mt-3.5 space-y-3 text-xs">
+                <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+                    <dt className="text-[11px] text-[#94A3B8]">Trạng thái solver</dt>
+                    <dd className="mt-0.5 font-mono font-semibold text-[#0F172A]">
+                      {verdictStatus}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+                    <dt className="text-[11px] text-[#94A3B8]">Phạm vi kiểm tra</dt>
+                    <dd className="mt-0.5 font-mono font-semibold tabular-nums text-[#0F172A]">
+                      K ≤ {verification.max_tx_horizon_checked}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+                    <dt className="text-[11px] text-[#94A3B8]">Thời gian Z3</dt>
+                    <dd className="mt-0.5 font-mono font-semibold tabular-nums text-[#0F172A]">
+                      {verification.solve_time_ms} ms
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+                    <dt className="text-[11px] text-[#94A3B8]">Mã băm IR</dt>
+                    <dd className="mt-0.5 truncate font-mono text-[11px] font-semibold text-[#0F172A]">
+                      #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
+                    </dd>
+                  </div>
+                </dl>
+
+                {verification.soundness_notice_vi && (
+                  <p className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3 leading-relaxed text-[#475569]">
+                    {verification.soundness_notice_vi}
+                  </p>
+                )}
+
+                {dual_patch.field_diffs.length > 0 && (
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-[#475569]">
+                      Sai khác trường PromoIR ({dual_patch.field_diffs.length})
+                    </div>
+                    <ul className="space-y-1 font-mono text-[11px] text-[#0F172A]">
+                      {dual_patch.field_diffs.map((d) => (
+                        <li
+                          key={d.field_path}
+                          className="rounded-md border border-[#E6E8EC] bg-[#F8F9FB] px-2.5 py-1.5 break-all"
+                        >
+                          <span className="font-semibold">{d.field_path}</span>:{" "}
+                          <span className="text-[#B91C1C]">
+                            {JSON.stringify(d.config_value)}
+                          </span>{" "}
+                          →{" "}
+                          <span className="text-[#047857]">
+                            {JSON.stringify(d.promise_value)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {roundtrip_translation && (
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-[#475569]">
+                      Diễn giải 7 chiều từ PromoIR
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {roundtrip_translation.promise_bullets.map((b) => (
+                        <div
+                          key={b.dimension_id}
+                          className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5"
+                        >
+                          <div className="font-semibold text-[#0F172A]">
+                            {b.dimension_title_vi}
+                          </div>
+                          <div className="mt-0.5 text-[#475569]">
+                            {b.plain_vi}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab 2: AI vs Grammar Comparison */}
+            {engineerTab === "AI_VS_GRAMMAR" && (
+              <div className="mt-3.5 text-xs">
+                {measurement ? (
+                  <CompilerComparison measurement={measurement} />
+                ) : (
+                  <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-4 text-[#475569]">
+                    <p className="font-medium text-[#0F172A]">
+                      Nguồn biên dịch hiện tại:{" "}
+                      <span className="font-mono">
+                        {result.compiler_engine_used || "preset-curated-ir"}
+                      </span>
+                    </p>
+                    <p className="mt-1">
+                      Bấm <strong>Đọc bằng AI</strong> hoặc chọn một chip thử nhanh ở thẻ Thể lệ bên trái để xem bảng đối chiếu chi tiết từng trường giữa AI trực tiếp và bộ quy tắc tiếng Việt.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab 3: Regression Suite & Code Export */}
+            {engineerTab === "REGRESSION_EXPORT" && (
+              <div className="mt-3.5 space-y-3 text-xs">
+                {regressionSuite && regressionSuite.cases.length > 0 ? (
+                  <>
+                    <div className="space-y-1.5">
+                      {regressionSuite.cases.map((c) => {
+                        const outcome = result.regression_outcomes.find(
+                          (o) => o.test_id === c.test_id,
+                        );
+                        return (
+                          <div
+                            key={c.test_id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <code className="font-mono text-[11px] text-[#94A3B8]">
+                                {c.test_id}
+                              </code>
+                              <span className="font-medium text-[#0F172A]">
+                                {c.title}
+                              </span>
+                              <span className="font-mono tabular-nums text-[#475569]">
+                                Kỳ vọng: {formatVnd(c.expected_final_reward_vnd)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {outcome && (
+                                <span
+                                  className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                                    outcome.passed
+                                      ? "bg-[#ECFDF5] text-[#047857]"
+                                      : "bg-[#FEF2F2] text-[#B91C1C]"
+                                  }`}
+                                >
+                                  {outcome.passed
+                                    ? "PASS"
+                                    : `FAIL (${formatVnd(outcome.actual_final_reward_vnd)})`}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteRegressionCase(c.test_id)}
+                                className="text-[#94A3B8] hover:text-[#B91C1C]"
+                                title="Xóa bài test hồi quy"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-0.5">
+                        {(
+                          [
+                            ["PYTEST", "Pytest"],
+                            ["JUNIT5", "Java 21"],
+                            ["GOTEST", "Go test"],
+                            ["POSTMAN", "Postman"],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setExportLang(k)}
+                            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                              exportLang === k
+                                ? "bg-[#111827] text-white"
+                                : "text-[#475569] hover:text-[#0F172A]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const activeCode =
+                            exportLang === "PYTEST"
+                              ? regressionSuite.pytest_code
+                              : exportLang === "JUNIT5"
+                                ? (regressionSuite.junit5_java_code ?? "")
+                                : exportLang === "GOTEST"
+                                  ? (regressionSuite.go_test_code ?? "")
+                                  : (regressionSuite.postman_collection_json ??
+                                    "");
+                          if (typeof navigator !== "undefined") {
+                            navigator.clipboard.writeText(activeCode);
+                            setCopiedCode(true);
+                            setTimeout(() => setCopiedCode(false), 2000);
+                          }
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#0F172A] hover:bg-[#F8F9FB]"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép mã
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" /> Chép mã kiểm thử
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-[#1E293B] bg-[#0F172A] p-3.5 font-mono text-[11px] leading-relaxed text-slate-100">
+                      {exportLang === "PYTEST"
+                        ? regressionSuite.pytest_code
+                        : exportLang === "JUNIT5"
+                          ? regressionSuite.junit5_java_code
+                          : exportLang === "GOTEST"
+                            ? regressionSuite.go_test_code
+                            : regressionSuite.postman_collection_json}
+                    </pre>
+                  </>
+                ) : (
+                  <p className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-4 text-[#475569]">
+                    Chưa có kịch bản hồi quy nào được khóa cho chiến dịch này. Bấm{" "}
+                    <strong>Lưu kịch bản hồi quy</strong> trên hóa đơn phản ví dụ để tạo bộ test tự động.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Tab 4: Audit Trail & Reviewer Sign-Off */}
+            {engineerTab === "AUDIT" && (
+              <div className="mt-3.5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={reviewerId}
+                    onChange={(e) => setReviewerId(e.target.value)}
+                    placeholder="Email / Mã người duyệt (tùy chọn)"
+                    aria-label="Mã người duyệt"
+                    className="h-9 flex-1 min-w-[200px] rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#111827] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleTriggerCi()}
+                    disabled={runningCi}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3.5 text-xs font-semibold text-white hover:bg-[#1F2937] disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Chấm cổng CI & ghi nhật ký
+                  </button>
+                </div>
+
+                {ciGateResult ? (
+                  <dl className="space-y-2 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3.5">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <dt className="text-[#94A3B8]">Mã kiểm toán (Audit ID)</dt>
+                      <dd className="font-mono font-semibold text-[#0F172A]">
+                        {ciGateResult.audit_id || "—"}
+                      </dd>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <dt className="text-[#94A3B8]">Người duyệt xác nhận</dt>
+                      <dd className="font-medium text-[#0F172A]">
+                        {ciGateResult.verified_reviewer || "Chưa gắn định danh"}
+                      </dd>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <dt className="text-[#94A3B8]">Cặp băm phiên bản</dt>
+                      <dd className="font-mono text-[11px] text-[#0F172A]">
+                        #{ciGateResult.promise_spec_hash} ↔ #
+                        {ciGateResult.config_spec_hash}
+                      </dd>
+                    </div>
+                    <div className="border-t border-[#E6E8EC] pt-2">
+                      <dt className="text-[#94A3B8]">Lý do cổng CI</dt>
+                      <dd className="mt-1 leading-relaxed text-[#0F172A]">
+                        {ciGateResult.gate_reason_vi}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3.5 text-[#475569]">
+                    Chưa có bản ghi kiểm toán cho phiên này. Bấm{" "}
+                    <strong>Chạy cổng CI</strong> để tạo nhật ký phát hành kèm mã băm SHA-256.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

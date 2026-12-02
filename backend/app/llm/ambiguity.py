@@ -16,7 +16,12 @@ import re
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.synthesizer import are_specs_distinguishable, compute_required_min_horizon
-from app.llm.compiler import conflicting_reward_caps
+from app.llm.compiler import (
+    FIXED_REWARD_CAP_CONTRADICTION_WARNING,
+    FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING,
+    conflicting_fixed_reward_and_cap,
+    conflicting_reward_caps,
+)
 from app.llm.segmenter import conflicting_customer_clause, segment_vietnamese_clauses
 from app.schema.promo_ir import (
     AmountBasis,
@@ -26,6 +31,7 @@ from app.schema.promo_ir import (
     CoverageTier,
     MonetaryCapBehavior,
     OrderSequenceMode,
+    RewardType,
     RoundingMode,
     TimeReferenceMode,
     TxStatus,
@@ -60,13 +66,21 @@ class AmbiguityQuestion(BaseModel):
     option_b: AmbiguityOption
 
 
+def _fmt_vnd_dot(amount: int) -> str:
+    """Format integer VND with Vietnamese dot thousand separators (`200.000đ`)."""
+    return f"{amount:,}".replace(",", ".") + "đ"
+
+
 def _format_witness_scenario_vi(witness: CounterexampleWitness) -> str:
     """Format a Z3 `CounterexampleWitness` into a crisp 1-line Vietnamese scenario."""
     parts: list[str] = []
     for tx in witness.transactions:
-        desc = f"Đơn #{tx.tx_index}: {tx.gross_amount:,}đ"
+        desc = f"Đơn #{tx.tx_index}: {_fmt_vnd_dot(tx.gross_amount)}"
         if tx.other_discount > 0:
-            desc += f" (trừ mã phụ {tx.other_discount:,}đ còn {tx.net_excl_shipping:,}đ)"
+            desc += (
+                f" (trừ mã phụ {_fmt_vnd_dot(tx.other_discount)} "
+                f"còn {_fmt_vnd_dot(tx.net_excl_shipping)})"
+            )
         if tx.payment_lag_minutes > 0:
             h1, m1 = divmod(tx.created_minute, 60)
             h2, m2 = divmod(tx.paid_minute, 60)
@@ -74,7 +88,7 @@ def _format_witness_scenario_vi(witness: CounterexampleWitness) -> str:
         if tx.status == TxStatus.CANCELLED:
             desc += " [ĐÃ HỦY]"
         elif tx.status == TxStatus.REFUNDED_PARTIAL:
-            desc += f" [hoàn 1 phần {tx.refund_amount:,}đ]"
+            desc += f" [hoàn 1 phần {_fmt_vnd_dot(tx.refund_amount)}]"
         elif tx.status == TxStatus.REFUNDED_FULL:
             desc += " [hoàn toàn bộ]"
         parts.append(desc)
@@ -117,6 +131,41 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             cap_amounts[cap_b].text, spec_a, f"Chốt trần {cap_a:,}đ/đơn.".replace(",", "."),
             spec_b, f"Chốt trần {cap_b:,}đ/đơn.".replace(",", "."),
         ))
+
+    fixed_cap_conflict = conflicting_fixed_reward_and_cap(source_clauses)
+    fixed_pair: tuple[int, int, str] | None = None
+    if (
+        base_spec.reward.reward_type == RewardType.FIXED
+        and base_spec.reward.per_tx_cap is not None
+        and base_spec.reward.fixed_amount > base_spec.reward.per_tx_cap
+    ):
+        excerpt_hint = fixed_cap_conflict[2].text if fixed_cap_conflict else "tối đa"
+        fixed_pair = (base_spec.reward.fixed_amount, base_spec.reward.per_tx_cap, excerpt_hint)
+    elif (
+        fixed_cap_conflict is not None
+        and base_spec.source_conflict_resolutions.get("CONFLICT_FIXED_REWARD_CAP") is None
+    ):
+        fixed_pair = (fixed_cap_conflict[0], fixed_cap_conflict[1], fixed_cap_conflict[2].text)
+
+    if fixed_pair is not None:
+        fixed_amt, cap_amt, excerpt_hint = fixed_pair
+        spec_keep_fixed = base_spec.model_copy(deep=True)
+        spec_keep_fixed.reward.fixed_amount = fixed_amt
+        spec_keep_fixed.reward.per_tx_cap = None
+        spec_use_cap = base_spec.model_copy(deep=True)
+        spec_use_cap.reward.fixed_amount = cap_amt
+        spec_use_cap.reward.per_tx_cap = cap_amt
+        candidates.append(
+            (
+                "CONFLICT_FIXED_REWARD_CAP",
+                "Thể lệ vừa nêu mức thưởng cố định cao hơn mức trần tối đa mỗi giao dịch. Marketing/Pháp chế chốt áp dụng mức nào?",
+                excerpt_hint,
+                spec_keep_fixed,
+                f"Giữ mức thưởng cố định {fixed_amt:,}đ/đơn (bỏ trần thấp hơn).".replace(",", "."),
+                spec_use_cap,
+                f"Chốt mức hoàn tối đa {cap_amt:,}đ/đơn.".replace(",", "."),
+            )
+        )
 
     # Pattern 1: "đơn đầu tiên từ/đạt X" without explicit failure-burn clarification
     has_first_order_phrase = bool(re.search(r"(?:đơn|giao\s+dịch)\s+(?:hàng\s+)?đầu\s+tiên", lower))
@@ -188,8 +237,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
         candidates.append(
             (
                 "AMB_THRESHOLD_BASIS_DISCOUNT",
-                f"Mức ngưỡng {base_spec.eligibility.min_amount:,}đ được tính trên số tiền thực trả (sau khi trừ mã giảm shop) hay tổng giá gốc ban đầu?",
-                f"{base_spec.eligibility.min_amount:,}",
+                f"Mức ngưỡng {_fmt_vnd_dot(base_spec.eligibility.min_amount)} được tính trên số tiền thực trả (sau khi trừ mã giảm shop) hay tổng giá gốc ban đầu?",
+                f"{base_spec.eligibility.min_amount:,}".replace(",", "."),
                 spec_net,
                 "Tính trên tiền hàng thực trả (sau khi đã trừ mã giảm giá phụ)",
                 spec_gross,
@@ -216,9 +265,9 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
                 "Khung giờ ưu đãi được ghi nhận theo thời điểm hoàn tất thanh toán hay thời điểm khách bấm tạo đơn?",
                 "khung giờ",
                 spec_paid_t,
-                "Theo thời điểm thanh toán thành công (PAID_TIME)",
+                "Theo thời điểm thanh toán thành công",
                 spec_created_t,
-                "Theo thời điểm khởi tạo đơn hàng (CREATED_TIME)",
+                "Theo thời điểm khởi tạo đơn hàng",
             )
         )
 
@@ -287,7 +336,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
                 "Khi phần thưởng của giao dịch mới vượt quá hạn mức tích lũy còn lại của khách, hệ thống chi phần hạn mức còn dư hay từ chối toàn bộ?",
                 "tối đa",
                 spec_clip,
-                "Chi đúng phần hạn mức còn lại (CLIP)",
+                "Chi đúng phần hạn mức còn lại",
                 spec_rej,
                 "Từ chối thưởng giao dịch đó (0đ)",
             )
@@ -308,12 +357,12 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
         candidates.append(
             (
                 "AMB_PERCENTAGE_ROUNDING",
-                "Khi nhân tỷ lệ phần trăm ra số lẻ thập phân dưới 1 đồng, hệ thống làm tròn xuống hay làm tròn chuẩn từ 0.5 lên?",
+                "Khi nhân tỷ lệ phần trăm ra số lẻ thập phân dưới 1 đồng, hệ thống làm tròn xuống hay làm tròn chuẩn từ 0,5 lên?",
                 "%",
                 spec_floor,
-                "Làm tròn xuống đồng chẵn (FLOOR)",
+                "Làm tròn xuống đồng chẵn",
                 spec_half_up,
-                "Làm tròn chuẩn từ 0,5đ lên 1đ (ROUND_HALF_UP)",
+                "Làm tròn chuẩn từ 0,5đ lên 1đ",
             )
         )
 
@@ -324,7 +373,11 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
         # MANDATORY Z3 MATHEMATICAL FILTER: prove Option A != Option B with sufficient horizon!
         req_k = max(3, min(6, compute_required_min_horizon(sp_a, sp_b)))
         witness = are_specs_distinguishable(sp_a, sp_b, max_horizon=req_k)
-        if witness is None and code not in ("CONFLICT_USER_ELIGIBILITY", "CONFLICT_REWARD_CAP"):
+        if witness is None and code not in (
+            "CONFLICT_USER_ELIGIBILITY",
+            "CONFLICT_REWARD_CAP",
+            "CONFLICT_FIXED_REWARD_CAP",
+        ):
             continue
 
         # Locate best matching clause for yellow highlighting
@@ -440,6 +493,27 @@ def apply_ambiguity_resolutions(
             resolved_clause_ids.update(
                 clause.clause_id for clause in conflicting_reward_caps(source_clauses).values()
             )
+        elif code == "CONFLICT_FIXED_REWARD_CAP":
+            updated.reward.fixed_amount = chosen_spec.reward.fixed_amount
+            updated.reward.per_tx_cap = chosen_spec.reward.per_tx_cap
+            updated.source_conflict_resolutions["CONFLICT_FIXED_REWARD_CAP"] = (
+                "A" if choice == "A" else "B"
+            )
+            for idx, cl in enumerate(updated.clause_coverage):
+                if cl.tier == CoverageTier.UNMODELED and cl.warning_note in (
+                    FIXED_REWARD_CAP_CONTRADICTION_WARNING,
+                    FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING,
+                ):
+                    updated.clause_coverage[idx] = cl.model_copy(
+                        update={
+                            "tier": CoverageTier.FORMALIZED,
+                            "mapped_paths": ["reward.fixed_amount", "reward.per_tx_cap"],
+                            "warning_note": None,
+                        }
+                    )
+                    updated.unmodeled_clauses = [
+                        u for u in updated.unmodeled_clauses if u != cl.text
+                    ]
         elif code == "AMB_THRESHOLD_BASIS_DISCOUNT":
             updated.eligibility.threshold_basis = chosen_spec.eligibility.threshold_basis
         elif code == "AMB_TIME_REFERENCE_FLASH_SALE":

@@ -1,103 +1,171 @@
-import { ArrowDown, Sparkles } from "lucide-react";
-import type { TxEvent, VerifyEquivalenceResponse } from "@/generated/api-types";
-import { formatVnd } from "@/lib/api";
+"use client";
 
-type Props = {
-  result: VerifyEquivalenceResponse | null;
-  preview: boolean;
+import React from "react";
+import { AlertTriangle, Check, Loader2, Sparkles, Zap } from "lucide-react";
+
+interface CampaignProofProps {
   loading: boolean;
-  message: string;
-  productPromise: string;
-  onTryText: () => void;
-};
-
-function paidMinute(transaction: TxEvent) {
-  return (transaction.created_day ?? 0) * 1440 +
-    (transaction.created_minute ?? 720) + (transaction.payment_lag_minutes ?? 0);
+  loadingStage?: "READING" | "SOLVING" | "CHECKING";
+  hasUnsavedEdits: boolean;
+  unresolvedCount: number;
+  onRunVerification: () => void;
+  onTryAiSample: () => void;
+  canRun: boolean;
 }
 
-export function CampaignProof({ result, preview, loading, message, productPromise, onTryText }: Props) {
-  const verification = result?.verification;
-  const witness = verification?.broken_promise_witness ?? verification?.promo_exploit_witness;
-  const eligibility = result?.promise_spec.eligibility;
-  const needsReview = result?.promise_spec.compilation_degraded ||
-    result?.config_spec.compilation_degraded ||
-    Boolean(result?.promise_spec.unmodeled_clauses?.length) ||
-    result?.promise_spec.clause_coverage?.some(clause => clause.tier !== "FORMALIZED");
-  const showExample = Boolean(witness || preview);
-  const count = witness?.transactions.length ?? 2;
-  const promised = witness?.promise_trace.total_final_reward ?? 0;
-  const configured = witness?.config_trace.total_final_reward ?? 20_000;
-  const transactions = witness?.transactions;
-  const usePaymentOrder = transactions?.every(tx => tx.status !== "CANCELLED");
-  const orderedTransactions = transactions && usePaymentOrder
-    ? [...transactions].sort((a, b) => paidMinute(a) - paidMinute(b))
-    : transactions;
-  const orders = orderedTransactions?.map((tx, index) => {
-    const gross = tx.gross_amount ?? 0;
-    const net = Math.max(0, gross - (tx.other_discount ?? 0));
-    const basis = eligibility?.threshold_basis === "GROSS"
-      ? gross
-      : net + (eligibility?.threshold_basis === "NET_INCL_SHIPPING" ? tx.shipping_fee ?? 0 : 0);
-    const min = eligibility?.min_amount ?? 0;
-    const meets = eligibility?.threshold_op === "GT" ? basis > min : basis >= min;
-    const label = usePaymentOrder ? `Thanh toán #${index + 1}` : `Đơn #${tx.tx_index ?? index + 1}`;
-    return `${label} ${formatVnd(basis)}${min ? (meets ? " đạt ngưỡng" : " dưới ngưỡng") : ""}`;
-  }) ?? ["Thanh toán #1 150.000đ dưới ngưỡng", "Thanh toán #2 200.000đ đạt ngưỡng"];
-  const heading = showExample
-    ? `${preview ? "Ví dụ lệch" : "Phát hiện lệch"} ${formatVnd(Math.abs(witness?.delta_vnd ?? 20_000))} trên ${count} giao dịch`
-    : loading
-      ? "Đang đối chiếu thể lệ với cấu hình…"
-      : needsReview
-        ? "Còn điều kiện cần người duyệt"
-        : verification?.is_equivalent
-          ? `Chưa thấy lệch tiền trong phạm vi ${verification.max_tx_horizon_checked} giao dịch`
-          : result ? "Chưa đủ căn cứ kết luận" : "Kiểm tra chiến dịch trước khi phát hành";
+const PROGRESS_STEPS = [
+  { id: "READING", label: "Đang đọc thể lệ tiếng Việt" },
+  { id: "SOLVING", label: "Đang tìm kịch bản gây lệch" },
+  { id: "CHECKING", label: "Đang đối chiếu số tiền" },
+] as const;
+
+export function CampaignProof({
+  loading,
+  loadingStage = "SOLVING",
+  hasUnsavedEdits,
+  unresolvedCount,
+  onRunVerification,
+  onTryAiSample,
+  canRun,
+}: CampaignProofProps) {
+  if (loading) {
+    const activeIdx = PROGRESS_STEPS.findIndex((s) => s.id === loadingStage);
+    return (
+      <div className="space-y-4" role="status" aria-live="polite">
+        <div className="surface-card p-5">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[#0F172A]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#D82D8B]" />
+            <span>Đang kiểm duyệt chiến dịch…</span>
+          </div>
+          <ol className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {PROGRESS_STEPS.map((step, idx) => {
+              const done = idx < activeIdx;
+              const current = idx === activeIdx;
+              return (
+                <li
+                  key={step.id}
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+                    current
+                      ? "border-[#111827]/20 bg-[#F8F9FB] font-medium text-[#0F172A]"
+                      : done
+                        ? "border-[#A7F3D0] bg-[#ECFDF5]/60 text-[#047857]"
+                        : "border-[#E6E8EC] bg-white text-[#94A3B8]"
+                  }`}
+                >
+                  {done ? (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                  ) : (
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        current ? "animate-pulse bg-[#D82D8B]" : "bg-slate-200"
+                      }`}
+                    />
+                  )}
+                  <span className="truncate">{step.label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        {/* Calm Skeleton matching Receipt Diff Card */}
+        <div className="surface-card space-y-3 p-5">
+          <div className="h-4 w-48 animate-pulse rounded bg-slate-100" />
+          <div className="space-y-2 pt-1">
+            <div className="h-12 w-full animate-pulse rounded-lg bg-[#F8F9FB]" />
+            <div className="h-12 w-full animate-pulse rounded-lg bg-[#F8F9FB]" />
+          </div>
+          <div className="flex items-center justify-between border-t border-[#E6E8EC] pt-3">
+            <div className="h-4 w-36 animate-pulse rounded bg-slate-100" />
+            <div className="h-6 w-28 animate-pulse rounded bg-slate-100" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (hasUnsavedEdits) {
+    return (
+      <div
+        role="status"
+        className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-white text-[#B45309]">
+              <AlertTriangle className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#0F172A]">
+                Thể lệ hoặc cấu hình đã thay đổi
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#B45309]">
+                Phán quyết và kết quả CI cũ đã được vô hiệu hóa để tránh phát hành nhầm bản cũ. Bấm kiểm tra lại để cập nhật bằng chứng mới.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onRunVerification}
+            disabled={!canRun}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#111827] px-4 text-xs font-semibold text-white transition hover:bg-[#1F2937] disabled:opacity-50"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Kiểm tra lại ngay
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (unresolvedCount > 0) {
+    return (
+      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FDE68A] bg-white text-[#B45309]">
+            <AlertTriangle className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#0F172A]">
+              Còn {unresolvedCount} điều kiện mơ hồ cần chốt trước khi đối chiếu
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+              Chọn Phương án A hoặc B ở cột Thể lệ bên trái để khóa cách hiểu thống nhất giữa Marketing và Kỹ thuật, sau đó bấm <strong>Kiểm tra ngay</strong>.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <section aria-labelledby="campaign-proof" className="rounded-2xl bg-slate-950 px-4 py-4 text-white sm:px-6 sm:py-5">
-      <div className="lg:grid lg:grid-cols-[1fr_auto] lg:gap-x-8">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-emerald-300">
-            {preview ? "Ví dụ S09 · Đang lấy kết quả trực tiếp" : result?.input_source_mode === "PRESET_CURATED_IR" ? "Kết quả từ cấu hình mẫu" : "Duyệt chiến dịch khuyến mãi"}
-          </p>
-          <h1 id="campaign-proof" aria-live="polite" className="mt-1 text-xl font-bold leading-tight sm:text-3xl">{heading}</h1>
-          {showExample ? (
-            <p className="mt-2 text-sm leading-5 text-slate-300">{orders.join(" → ")}</p>
-          ) : (
-            <p className="mt-2 text-sm text-slate-300">{needsReview
-              ? "Xem các điều kiện cần xác nhận trước khi phát hành."
-              : result && !verification?.is_equivalent
-                ? "Hãy mở kết quả để xem phạm vi cần kiểm tra thêm."
-                : message}</p>
-          )}
-        </div>
-        {showExample && (
-          <dl aria-label="Số tiền hoàn trên hai cấu hình" className="mt-3 grid grid-cols-2 divide-x divide-slate-700 rounded-xl bg-slate-900 lg:mt-0 lg:min-w-64 lg:self-center">
-            <div className="px-3 py-2">
-              <dt className="text-xs text-slate-300">Thể lệ trả</dt>
-              <dd className="text-lg font-bold tabular-nums">{formatVnd(promised)}</dd>
-            </div>
-            <div className="px-3 py-2">
-              <dt className="text-xs text-slate-300">Cấu hình trả</dt>
-              <dd className="text-lg font-bold tabular-nums text-amber-300">{formatVnd(configured)}</dd>
-            </div>
-          </dl>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {(result || preview) && (
-          <a href="#hoa-don" className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-emerald-300 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-200">
-            {showExample ? `Xem ${count} hóa đơn & vá lỗi` : "Xem kết quả đối chiếu"}
-            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-          </a>
-        )}
-        <button type="button" onClick={onTryText} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-slate-500 px-3 py-2 text-xs font-bold hover:bg-slate-800">
-          Thử câu gõ nhanh không dấu (AI Live)
-          <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-emerald-300" />
+    <div className="surface-card p-6">
+      <h2 className="text-base font-semibold text-[#0F172A]">
+        Sẵn sàng đối chiếu thể lệ và cấu hình
+      </h2>
+      <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+        Bấm <strong>Kiểm tra ngay</strong> để tìm chuỗi giao dịch gây lệch tiền (nếu có) và nhận đề xuất vá trước khi phát hành.
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onRunVerification}
+          disabled={!canRun}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-4 text-xs font-semibold text-white transition hover:bg-[#1F2937] disabled:opacity-50"
+        >
+          <Zap className="h-3.5 w-3.5" />
+          Kiểm tra ngay
+        </button>
+        <button
+          type="button"
+          onClick={onTryAiSample}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[#D82D8B]" />
+          Thử câu không dấu bằng AI
         </button>
       </div>
-      {showExample && <p className="mt-3 text-xs leading-5 text-slate-300">{productPromise}</p>}
-    </section>
+    </div>
   );
 }

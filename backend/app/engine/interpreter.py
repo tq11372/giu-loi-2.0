@@ -25,19 +25,60 @@ from app.schema.promo_ir import (
     ClawbackPolicy,
     ComparisonOp,
     CustomerProfile,
+    LinkedBankStatus,
     MonetaryCapBehavior,
     OrderSequenceMode,
+    PaymentSource,
     PayoutTrace,
     QuotaConsumptionMode,
     RewardFormula,
     RewardType,
     RoundingMode,
     TimeReferenceMode,
+    TxCategory,
     TxEvent,
     TxPayoutStep,
     TxStatus,
+    UserSegment,
     validate_chronological_history,
 )
+
+_BASIS_LABELS_VI: dict[AmountBasis, str] = {
+    AmountBasis.GROSS: "tổng tiền hàng gốc",
+    AmountBasis.NET_EXCL_SHIPPING: "tiền hàng thực trả chưa gồm phí giao hàng",
+    AmountBasis.NET_INCL_SHIPPING: "tổng thanh toán đã gồm phí giao hàng",
+}
+
+_BANK_STATUS_LABELS_VI: dict[LinkedBankStatus, str] = {
+    LinkedBankStatus.NONE: "chưa liên kết ngân hàng",
+    LinkedBankStatus.LINKED_EXISTING: "đã liên kết ngân hàng sẵn",
+    LinkedBankStatus.LINKED_FIRST_TIME: "lần đầu liên kết ngân hàng",
+}
+
+_SEGMENT_LABELS_VI: dict[UserSegment, str] = {
+    UserSegment.STANDARD: "khách hàng tiêu chuẩn",
+    UserSegment.VIP: "khách hàng VIP",
+    UserSegment.STUDENT: "sinh viên / học sinh",
+    UserSegment.MERCHANT_PARTNER: "đối tác bán hàng",
+}
+
+_CATEGORY_LABELS_VI: dict[TxCategory, str] = {
+    TxCategory.ECOMMERCE: "Mua sắm TMĐT",
+    TxCategory.FNB: "Ẩm thực & Cà phê",
+    TxCategory.SUPERMARKET: "Siêu thị & Cửa hàng",
+    TxCategory.MOVIE: "Vé xem phim",
+    TxCategory.BILL_ELECTRIC: "Hóa đơn Điện",
+    TxCategory.BILL_WATER: "Hóa đơn Nước",
+    TxCategory.TELECOM_TOPUP: "Viễn thông / Thẻ cào",
+    TxCategory.P2P_TRANSFER: "Chuyển tiền P2P",
+}
+
+_SOURCE_LABELS_VI: dict[PaymentSource, str] = {
+    PaymentSource.MOMO_WALLET: "Số dư Ví MoMo",
+    PaymentSource.POSTPAID_WALLET: "Ví Trả Sau",
+    PaymentSource.LINKED_BANK: "Ngân hàng liên kết",
+    PaymentSource.CREDIT_CARD: "Thẻ tín dụng Quốc tế",
+}
 
 
 def _fmt_vnd(amount: int) -> str:
@@ -131,11 +172,11 @@ def evaluate_campaign(
     if elig.require_kyc and not customer.kyc_verified:
         customer_reasons.append("Tài khoản chưa xác thực eKYC.")
     if customer.linked_bank_status not in elig.allowed_linked_bank_statuses:
-        customer_reasons.append(
-            f"Trạng thái liên kết ngân hàng ({customer.linked_bank_status}) không hợp lệ."
-        )
+        bank_lbl = _BANK_STATUS_LABELS_VI[customer.linked_bank_status]
+        customer_reasons.append(f"Trạng thái liên kết ngân hàng ({bank_lbl}) không hợp lệ.")
     if customer.segment not in elig.allowed_segments:
-        customer_reasons.append(f"Phân khúc khách hàng ({customer.segment}) không thuộc đối tượng.")
+        seg_lbl = _SEGMENT_LABELS_VI[customer.segment]
+        customer_reasons.append(f"Phân khúc khách hàng ({seg_lbl}) không thuộc đối tượng.")
     user_ok = len(customer_reasons) == 0
 
     steps_by_idx: dict[int, TxPayoutStep] = {}
@@ -156,7 +197,7 @@ def evaluate_campaign(
                 initial_granted_reward=0,
                 clawed_back_amount=0,
                 final_net_reward=0,
-                rejection_or_adjustment_reasons=["Đơn hàng đã hủy trước thanh toán (CANCELLED)."],
+                rejection_or_adjustment_reasons=["Đơn hàng đã hủy trước khi thanh toán."],
             )
         else:
             paid_indices.append(idx)
@@ -179,12 +220,12 @@ def evaluate_campaign(
 
         # Sequence checks that depend on raw order positions
         if elig.order_sequence_mode == OrderSequenceMode.FIRST_ATTEMPTED_TX and idx != 0:
-            reasons.append("Không phải đơn khởi tạo đầu tiên của tài khoản (FIRST_ATTEMPTED_TX).")
+            reasons.append("Không phải đơn khởi tạo đầu tiên của tài khoản.")
         elif (
             elig.order_sequence_mode == OrderSequenceMode.FIRST_SUCCESSFUL_TX
             and current_paid_ordinal != 1
         ):
-            reasons.append("Không phải đơn thanh toán thành công đầu tiên (FIRST_SUCCESSFUL_TX).")
+            reasons.append("Không phải đơn thanh toán thành công đầu tiên.")
         elif (
             elig.order_sequence_mode == OrderSequenceMode.EXACT_NTH_SUCCESSFUL_TX
             and current_paid_ordinal != elig.exact_nth_order
@@ -198,16 +239,19 @@ def evaluate_campaign(
         thresh_val = tx.amount_for_basis(elig.threshold_basis)
         if not check_comparison(thresh_val, elig.min_amount, elig.threshold_op):
             op_symbol = ">=" if elig.threshold_op == ComparisonOp.GTE else ">"
+            basis_lbl = _BASIS_LABELS_VI[elig.threshold_basis]
             reasons.append(
-                f"Giá trị xét ngưỡng ({_fmt_vnd(thresh_val)} theo {elig.threshold_basis}) "
+                f"Giá trị xét ngưỡng ({_fmt_vnd(thresh_val)} theo {basis_lbl}) "
                 f"không đạt điều kiện {op_symbol} {_fmt_vnd(elig.min_amount)}."
             )
 
         if tx.category not in elig.allowed_categories:
-            reasons.append(f"Danh mục {tx.category} không nằm trong phạm vi ưu đãi.")
+            cat_lbl = _CATEGORY_LABELS_VI[tx.category]
+            reasons.append(f"Danh mục {cat_lbl} không nằm trong phạm vi ưu đãi.")
 
         if tx.payment_source not in elig.allowed_payment_sources:
-            reasons.append(f"Nguồn tiền {tx.payment_source} không được áp dụng.")
+            src_lbl = _SOURCE_LABELS_VI[tx.payment_source]
+            reasons.append(f"Nguồn tiền {src_lbl} không được áp dụng.")
 
         if elig.require_partner_whitelist and not tx.merchant_whitelisted:
             reasons.append("Đối tác không nằm trong danh sách cửa hàng áp dụng.")
@@ -256,7 +300,7 @@ def evaluate_campaign(
             elig.order_sequence_mode == OrderSequenceMode.FIRST_QUALIFYING
             and prior_campaign_uses >= 1
         ):
-            reasons.append("Đã sử dụng quyền ưu đãi ở đơn đạt chuẩn trước đó (FIRST_QUALIFYING).")
+            reasons.append("Đã sử dụng quyền ưu đãi ở đơn đạt chuẩn trước đó.")
 
         if caps.max_uses_per_day is not None and prior_same_day_uses >= caps.max_uses_per_day:
             reasons.append(f"Đã chạm giới hạn {caps.max_uses_per_day} lượt ưu đãi trong ngày.")
@@ -306,9 +350,7 @@ def evaluate_campaign(
             policy = caps.clawback_policy
             if policy == ClawbackPolicy.NONE_KEEP_ALL:
                 final_net = initial_granted
-                reasons.append(
-                    "Đơn phát sinh hoàn tiền nhưng cấu hình không thu hồi thưởng (NONE_KEEP_ALL)."
-                )
+                reasons.append("Đơn phát sinh hoàn tiền nhưng cấu hình không thu hồi thưởng.")
             elif policy == ClawbackPolicy.FULL_CLAWBACK_ANY_REFUND:
                 final_net = 0
                 reasons.append("Thu hồi 100% tiền thưởng do đơn phát sinh hoàn trả.")
