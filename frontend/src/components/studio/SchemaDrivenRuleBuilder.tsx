@@ -60,7 +60,7 @@ interface SchemaDrivenRuleBuilderProps {
 }
 
 const INPUT_CLS =
-  "h-9 w-full rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs text-[#0F172A] transition focus:border-[#111827] focus:outline-none focus:ring-2 focus:ring-[#111827]/10";
+  "h-9 w-full rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs text-[#0F172A] transition focus:border-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#A50064]/15";
 
 export function SchemaDrivenRuleBuilder({
   configSpec,
@@ -167,20 +167,20 @@ export function SchemaDrivenRuleBuilder({
   return (
     <section className="surface-card flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#FAFBFC] px-4 py-3 sm:px-5">
         <div className="min-w-0">
-          <h2 className="text-[13px] font-semibold text-[#0F172A]">
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#0F172A]">
             Cấu hình khuyến mãi hiện tại
           </h2>
         </div>
 
-        <div className="inline-flex rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-0.5 text-xs">
+        <div className="inline-flex rounded-lg border border-slate-200/90 bg-[#F3F5F8] p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab("VISUAL")}
             className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
               activeTab === "VISUAL"
-                ? "bg-white text-[#0F172A] shadow-sm"
+                ? "bg-white font-semibold text-[#0F172A] shadow-sm"
                 : "text-[#475569] hover:text-[#0F172A]"
             }`}
           >

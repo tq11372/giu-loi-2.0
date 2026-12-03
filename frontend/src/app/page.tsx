@@ -581,11 +581,11 @@ export default function OpsStudioPage() {
       : "CHECKING";
 
   return (
-    <div className="mx-auto max-w-[1360px] px-3 pb-8 pt-3 sm:px-6 sm:pt-4">
-      {/* 1. COMPACT ACTION STRIP (1 clean row on Desktop, 2 balanced rows on Mobile) */}
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-auto max-w-[1380px] px-3 pb-10 pt-3 sm:px-6 sm:pt-4">
+      {/* 1. UNIFIED CAMPAIGN COMMAND BAR (Linear-grade single-row desktop bar) */}
+      <div className="cmd-bar mb-4 flex flex-col gap-2.5 p-2 sm:flex-row sm:items-center sm:justify-between sm:px-3 sm:py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:max-w-[440px]">
+          <div className="relative min-w-0 flex-1 sm:max-w-[460px]">
             <select
               aria-label="Chọn kịch bản mẫu"
               value={activeScenarioId}
@@ -595,7 +595,7 @@ export default function OpsStudioPage() {
                 );
                 if (scenario) void loadPresetScenario(scenario);
               }}
-              className="h-9 w-full min-w-0 appearance-none rounded-lg border border-[#E6E8EC] bg-white pl-3 pr-9 text-xs font-medium leading-normal text-[#0F172A] shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:border-slate-300 focus:border-[#111827] focus:outline-none"
+              className="gl-select h-9 w-full min-w-0 truncate whitespace-nowrap rounded-lg border border-slate-200/90 bg-[#F8FAFC] pl-3 pr-9 text-xs font-medium leading-9 text-[#0F172A] transition hover:border-slate-300 hover:bg-white focus:border-[#0F172A] focus:bg-white focus:outline-none"
             >
               <option value="">
                 {loadingPresets
@@ -608,29 +608,41 @@ export default function OpsStudioPage() {
                 </option>
               ))}
             </select>
-            <span className="pointer-events-none absolute inset-y-px right-px flex items-center rounded-r-lg bg-gradient-to-l from-white via-white/95 to-transparent pl-5 pr-2.5">
-              <ChevronDown className="h-3.5 w-3.5 text-[#94A3B8]" />
+            <span className="pointer-events-none absolute inset-y-px right-px flex items-center rounded-r-lg bg-gradient-to-l from-[#F8FAFC] via-[#F8FAFC]/95 to-transparent pl-5 pr-2.5">
+              <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
             </span>
           </div>
 
           <span
-            className={`hidden shrink-0 items-center rounded-md border px-2 py-1 text-[11px] font-medium md:inline-flex ${
+            className={`hidden shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium md:inline-flex ${
               inputSourceMode === "PRESET_CURATED_IR"
-                ? "border-[#E6E8EC] bg-white text-[#475569]"
-                : "border-[#F5D0E6] bg-[#FDF2F8] text-[#BE185D]"
+                ? "border-slate-200/90 bg-[#F8FAFC] text-[#475569]"
+                : "border-[#F5CFE4] bg-[#FDF2F8] text-[#A50064]"
             }`}
           >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                inputSourceMode === "PRESET_CURATED_IR"
+                  ? "bg-[#64748B]"
+                  : "bg-[#A50064]"
+              }`}
+            />
             {inputSourceMode === "PRESET_CURATED_IR"
               ? "Mẫu chuẩn"
               : "Nhập tự do AI"}
           </span>
 
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px bg-slate-200 sm:inline-block"
+          />
+
           <button
             type="button"
             onClick={() => openCustomText("", false)}
-            className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#475569] transition hover:border-slate-300 hover:text-[#0F172A] sm:inline-flex"
+            className="btn-secondary hidden h-9 shrink-0 sm:inline-flex"
           >
-            <FilePlus2 className="h-3.5 w-3.5" />
+            <FilePlus2 className="h-3.5 w-3.5 text-[#64748B]" />
             <span>Nhập mới</span>
           </button>
         </div>
@@ -640,9 +652,9 @@ export default function OpsStudioPage() {
           <button
             type="button"
             onClick={() => openCustomText("", false)}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#475569] transition hover:border-slate-300 hover:text-[#0F172A] sm:hidden"
+            className="btn-secondary h-10 shrink-0 px-2.5 sm:hidden"
           >
-            <FilePlus2 className="h-3.5 w-3.5" />
+            <FilePlus2 className="h-3.5 w-3.5 text-[#64748B]" />
             <span>Nhập mới</span>
           </button>
 
@@ -651,17 +663,19 @@ export default function OpsStudioPage() {
               type="button"
               onClick={() => setSettingsOpen((prev) => !prev)}
               aria-expanded={settingsOpen}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#475569] transition hover:border-slate-300 hover:text-[#0F172A]"
+              className="btn-secondary h-10 sm:h-9"
               title="Cấu hình phạm vi kiểm tra K & hoàn tiền xen kẽ"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="font-mono tabular-nums">K ≤ {maxHorizon}</span>
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#64748B]" />
+              <span className="font-mono font-semibold tabular-nums">
+                K ≤ {maxHorizon}
+              </span>
             </button>
 
             {settingsOpen && (
-              <div className="absolute right-0 z-30 mt-1.5 w-64 space-y-3 rounded-xl border border-[#E6E8EC] bg-white p-3.5 text-xs shadow-lg">
+              <div className="animate-reveal absolute right-0 z-30 mt-2 w-64 space-y-3 rounded-xl border border-slate-200/90 bg-white p-3.5 text-xs shadow-popover">
                 <div>
-                  <label className="mb-1 block font-medium text-[#475569]">
+                  <label className="mb-1.5 block font-medium text-[#334155]">
                     Số giao dịch tối đa kiểm tra (K)
                   </label>
                   <select
@@ -671,7 +685,7 @@ export default function OpsStudioPage() {
                       setMaxHorizon(Number(e.target.value));
                       setHasUnsavedEdits(true);
                     }}
-                    className="h-8 w-full rounded-lg border border-[#E6E8EC] bg-white px-2 font-mono text-xs font-semibold tabular-nums text-[#0F172A]"
+                    className="h-9 w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A] focus:border-[#0F172A] focus:bg-white focus:outline-none"
                   >
                     {[1, 2, 3, 4, 5, 6].map((kVal) => (
                       <option key={kVal} value={kVal}>
@@ -681,7 +695,7 @@ export default function OpsStudioPage() {
                   </select>
                 </div>
 
-                <label className="flex cursor-pointer items-start gap-2 text-[#475569]">
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-100 bg-[#F8FAFC] p-2.5 text-[#475569] transition hover:border-slate-200">
                   <input
                     type="checkbox"
                     checked={allowInterleavedRefunds}
@@ -690,10 +704,10 @@ export default function OpsStudioPage() {
                       setAllowInterleavedRefunds(e.target.checked);
                       setHasUnsavedEdits(true);
                     }}
-                    className="mt-0.5 rounded border-slate-300"
+                    className="mt-0.5 rounded border-slate-300 accent-[#A50064]"
                   />
                   <span>
-                    <strong className="block font-medium text-[#0F172A]">
+                    <strong className="block font-semibold text-[#0F172A]">
                       Hoàn tiền xen kẽ
                     </strong>
                     Mô phỏng hoàn tiền xảy ra sau khi đơn tiếp theo đã thanh toán
@@ -707,7 +721,7 @@ export default function OpsStudioPage() {
             type="button"
             onClick={() => void handleRunVerification()}
             disabled={!canRunVerification}
-            className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#111827] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition hover:bg-[#1F2937] disabled:opacity-50 sm:flex-none"
+            className="btn-primary h-10 flex-1 px-4 sm:h-9 sm:flex-none"
           >
             <Zap className="h-3.5 w-3.5 text-[#F472B6]" />
             <span>{isVerifying ? "Đang kiểm tra…" : "Kiểm tra ngay"}</span>
@@ -715,26 +729,26 @@ export default function OpsStudioPage() {
         </div>
       </div>
 
-      {/* MOBILE STICKY PANE SWITCHER (390x844 — Instant Result Visibility!) */}
-      <div className="sticky top-14 z-30 -mx-3 mb-3 border-y border-[#E6E8EC] bg-white/95 px-3 py-1.5 backdrop-blur lg:hidden">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F8F9FB] p-1 text-xs">
+      {/* MOBILE STICKY PANE SWITCHER (390x844 — 40px+ tap targets, Instant Result Visibility) */}
+      <div className="sticky top-14 z-30 -mx-3 mb-3.5 border-y border-slate-200/80 bg-white/95 px-3 py-1.5 backdrop-blur-md lg:hidden">
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200/70 bg-[#F3F5F8] p-1 text-xs">
           <button
             type="button"
             onClick={() => setMobilePane("RESULTS")}
-            className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 font-semibold transition ${
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 font-semibold transition ${
               mobilePane === "RESULTS"
-                ? "bg-white text-[#0F172A] shadow-sm"
+                ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
                 : "text-[#475569]"
             }`}
           >
             <span>Kết quả</span>
             <span
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                 mobileResultPill.startsWith("Lệch")
                   ? "bg-[#FEF2F2] text-[#B91C1C]"
                   : mobileResultPill === "Khớp thể lệ"
-                    ? "bg-[#ECFDF5] text-[#047857]"
-                    : "bg-[#FFFBEB] text-[#B45309]"
+                    ? "bg-[#ECFDF5] text-[#065F46]"
+                    : "bg-[#FFFBEB] text-[#92400E]"
               }`}
             >
               {mobileResultPill}
@@ -743,9 +757,9 @@ export default function OpsStudioPage() {
           <button
             type="button"
             onClick={() => setMobilePane("INPUTS")}
-            className={`whitespace-nowrap rounded-md px-2 py-1.5 font-semibold transition ${
+            className={`min-h-[38px] whitespace-nowrap rounded-md px-2 py-1.5 font-semibold transition ${
               mobilePane === "INPUTS"
-                ? "bg-white text-[#0F172A] shadow-sm"
+                ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
                 : "text-[#475569]"
             }`}
           >

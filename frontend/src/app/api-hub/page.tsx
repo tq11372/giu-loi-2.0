@@ -44,7 +44,7 @@ const CODE_SNIPPETS: Record<
   -H "Content-Type: application/json" \\
   -H "X-API-Key: \${GIU_LOI_API_KEY:-}" \\
   -d '{
-    "reviewer_id": "ops.reviewer@momo.vn",
+    "reviewer_id": "ops.reviewer@example.org",
     "promise_text_vi": "Hoàn 20.000đ nếu giao dịch thanh toán thành công đầu tiên đạt từ 200.000đ (tính trên tiền thực trả sau giảm giá).",
     "candidate_config_spec": {
       "eligibility": { "order_sequence_mode": "FIRST_QUALIFYING", "min_amount": 200000 },
@@ -98,15 +98,15 @@ export default function ApiHubPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1120px] space-y-5 px-3 py-5 sm:px-6 sm:py-6">
+    <div className="mx-auto max-w-[1160px] space-y-5 px-3 py-5 sm:px-6 sm:py-6">
       {/* Header Card */}
-      <section className="surface-card p-5 sm:p-6">
+      <section className="surface-card animate-reveal border-l-4 border-l-[#A50064] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center rounded-md border border-[#F5D0E6] bg-[#FDF2F8] px-2 py-0.5 text-[11px] font-semibold text-[#BE185D]">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#F5CFE4] bg-[#FDF2F8] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#A50064]">
               OpenAPI 3.1 · Webhook CI/CD
             </span>
-            <h1 className="mt-2 text-xl font-bold tracking-tight text-[#0F172A]">
+            <h1 className="mt-2.5 text-xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-2xl">
               Tích hợp cổng kiểm duyệt vào hệ thống khuyến mãi
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-[#475569] sm:text-[13px]">
@@ -118,27 +118,27 @@ export default function ApiHubPage() {
             href="/scalar"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#111827] px-4 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+            className="btn-primary h-9 shrink-0 px-4"
           >
             Mở tài liệu tương tác (Scalar)
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ExternalLink className="h-3.5 w-3.5 text-[#F472B6]" />
           </a>
         </div>
 
         {/* 3 Clean Value Pillars */}
         <div className="mt-5 grid grid-cols-1 gap-3 text-xs md:grid-cols-3">
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-4">
-            <GitPullRequest className="h-4 w-4 text-[#D82D8B]" />
+          <div className="surface-inset p-4">
+            <GitPullRequest className="h-4 w-4 text-[#A50064]" />
             <h2 className="mt-2 font-semibold text-[#0F172A]">
               1. Khóa xuất bản tự động
             </h2>
             <p className="mt-1 leading-relaxed text-[#475569]">
               CMS gọi cổng CI trước khi bấm xuất bản. Khi có phản ví dụ lệch tiền hoặc trượt test hồi quy, hệ thống trả về{" "}
-              <code className="font-mono text-[#B91C1C]">BLOCK_RELEASE</code>.
+              <code className="rounded bg-[#FEF2F2] px-1 py-0.5 font-mono text-[#B91C1C]">BLOCK_RELEASE</code>.
             </p>
           </div>
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-4">
-            <Shield className="h-4 w-4 text-[#047857]" />
+          <div className="surface-inset p-4">
+            <Shield className="h-4 w-4 text-[#059669]" />
             <h2 className="mt-2 font-semibold text-[#0F172A]">
               2. Không chạm dữ liệu cá nhân
             </h2>
@@ -146,15 +146,15 @@ export default function ApiHubPage() {
               Chỉ phân tích văn bản thể lệ và cấu hình quy tắc trước giờ lên sóng — không đọc PII và không ảnh hưởng độ trễ thanh toán thời gian thực.
             </p>
           </div>
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-4">
+          <div className="surface-inset p-4">
             <CheckCircle2 className="h-4 w-4 text-[#0F172A]" />
             <h2 className="mt-2 font-semibold text-[#0F172A]">
               3. Dấu vết kiểm toán đầy đủ
             </h2>
             <p className="mt-1 leading-relaxed text-[#475569]">
-              Mỗi lần chấm cổng đều lưu <code className="font-mono">audit_id</code>,{" "}
-              <code className="font-mono">reviewer_id</code>, mã băm phiên bản SHA-256 và hỗ trợ phân quyền RBAC /{" "}
-              <code className="font-mono">X-API-Key</code>.
+              Mỗi lần chấm cổng đều lưu <code className="font-mono text-[#0F172A]">audit_id</code>,{" "}
+              <code className="font-mono text-[#0F172A]">reviewer_id</code>, mã băm phiên bản SHA-256 và hỗ trợ phân quyền RBAC /{" "}
+              <code className="font-mono text-[#0F172A]">X-API-Key</code>.
             </p>
           </div>
         </div>
@@ -162,19 +162,19 @@ export default function ApiHubPage() {
 
       {/* Endpoint Table */}
       <section className="surface-card overflow-hidden">
-        <div className="border-b border-[#E6E8EC] px-5 py-3.5">
-          <h2 className="text-[13px] font-semibold text-[#0F172A]">
+        <div className="border-b border-slate-200/80 bg-[#FAFBFC] px-5 py-3.5">
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#0F172A]">
             Các điểm cuối API chính
           </h2>
         </div>
-        <div className="divide-y divide-[#E6E8EC]">
+        <div className="divide-y divide-slate-200/70">
           {ENDPOINTS.map((ep) => (
             <div
               key={ep.path}
-              className="flex flex-col gap-1.5 px-5 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              className="flex flex-col gap-1.5 px-5 py-3.5 text-xs transition hover:bg-[#F8FAFC]/80 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             >
               <div className="flex items-center gap-2.5">
-                <span className="rounded bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#047857]">
+                <span className="rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#065F46]">
                   {ep.method}
                 </span>
                 <code className="font-mono text-xs font-semibold text-[#0F172A]">
@@ -189,10 +189,10 @@ export default function ApiHubPage() {
 
       {/* Interactive Code Sample Card */}
       <section className="surface-card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-5 py-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#FAFBFC] px-5 py-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Terminal className="h-4 w-4 text-[#475569]" />
-            <div className="inline-flex rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-0.5 text-xs">
+            <div className="inline-flex rounded-lg border border-slate-200/90 bg-[#F3F5F8] p-0.5 text-xs">
               {(Object.keys(CODE_SNIPPETS) as Array<keyof typeof CODE_SNIPPETS>).map(
                 (key) => (
                   <button
@@ -201,7 +201,7 @@ export default function ApiHubPage() {
                     onClick={() => setActiveSnippet(key)}
                     className={`rounded-md px-2.5 py-1 font-medium transition ${
                       activeSnippet === key
-                        ? "bg-white text-[#0F172A] shadow-sm"
+                        ? "bg-white font-semibold text-[#0F172A] shadow-sm"
                         : "text-[#475569] hover:text-[#0F172A]"
                     }`}
                   >
@@ -215,15 +215,15 @@ export default function ApiHubPage() {
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-[#F8F9FB]"
+            className="btn-secondary h-8"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép lệnh
+                <Check className="h-3.5 w-3.5 text-[#059669]" /> Đã chép lệnh
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-[#475569]" /> Sao chép cURL
+                <Copy className="h-3.5 w-3.5 text-[#64748B]" /> Sao chép cURL
               </>
             )}
           </button>

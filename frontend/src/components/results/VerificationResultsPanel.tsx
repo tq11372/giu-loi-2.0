@@ -235,19 +235,19 @@ function WitnessReceiptCard({
     <section
       id={isPrimary ? "bang-chung-hoa-don" : undefined}
       aria-label="Bằng chứng hóa đơn đối chiếu"
-      className="surface-card overflow-hidden"
+      className="surface-card animate-reveal overflow-hidden"
     >
       {/* Receipt Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#FAFBFC] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[13px] font-semibold text-[#0F172A]">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[#0F172A]">
             Bằng chứng hóa đơn đối chiếu
           </h3>
           <span
-            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
               isBroken
                 ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                : "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
             }`}
           >
             {isBroken ? "Khách nhận thiếu" : "Hệ thống chi vượt"}
@@ -256,23 +256,23 @@ function WitnessReceiptCard({
 
         <div className="flex items-center gap-2">
           {witness.verified_by_python_oracle && (
-            <span className="hidden items-center gap-1 text-[11px] font-medium text-[#047857] sm:inline-flex">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Đã kiểm chéo độc lập
+            <span className="hidden items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#065F46] sm:inline-flex">
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" /> Đã kiểm chéo độc lập
             </span>
           )}
           {!isPrimary && onSaveRegression && (
             <button
               type="button"
               onClick={() => onSaveRegression(witness, defaultTitle)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#0F172A] transition hover:border-slate-300 hover:bg-[#F8F9FB]"
+              className="btn-secondary h-8 px-2.5"
             >
               {savedRecently ? (
                 <>
-                  <BookmarkCheck className="h-3.5 w-3.5 text-[#047857]" /> Đã lưu hồi quy
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[#059669]" /> Đã lưu hồi quy
                 </>
               ) : (
                 <>
-                  <BookmarkPlus className="h-3.5 w-3.5 text-[#475569]" /> Lưu kịch bản hồi quy
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#64748B]" /> Lưu kịch bản hồi quy
                 </>
               )}
             </button>
@@ -281,30 +281,31 @@ function WitnessReceiptCard({
       </div>
 
       {/* Customer Profile Meta Bar */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-[#E6E8EC] bg-[#F8F9FB]/70 px-4 py-2 text-[11px] text-[#475569] sm:px-5">
-        <span className="font-medium text-[#0F172A]">Hồ sơ khách:</span>
-        <span>
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200/70 bg-white px-4 py-2 text-[11px] text-[#475569] sm:px-5">
+        <span className="mr-1 font-semibold text-[#0F172A]">Hồ sơ khách:</span>
+        <span className="rounded-md bg-[#F3F5F8] px-2 py-0.5 font-medium text-[#334155]">
           {witness.customer.is_new_user ? "Khách mới" : "Khách hiện hữu"}
         </span>
-        <span className="text-[#CBD5E1]">·</span>
-        <span>{witness.customer.kyc_verified ? "Đã eKYC" : "Chưa eKYC"}</span>
-        <span className="text-[#CBD5E1]">·</span>
-        <span>
+        <span className="rounded-md bg-[#F3F5F8] px-2 py-0.5 font-medium text-[#334155]">
+          {witness.customer.kyc_verified ? "Đã eKYC" : "Chưa eKYC"}
+        </span>
+        <span className="rounded-md bg-[#F3F5F8] px-2 py-0.5 font-medium text-[#334155]">
           {BANK_STATUS_LABELS[
             witness.customer.linked_bank_status ?? "LINKED_EXISTING"
           ]}
         </span>
-        <span className="text-[#CBD5E1]">·</span>
-        <span>{SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}</span>
+        <span className="rounded-md bg-[#F3F5F8] px-2 py-0.5 font-medium text-[#334155]">
+          {SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}
+        </span>
       </div>
 
       {/* Explicit Creation vs Payment Completion Order Strip for Multi-Tx Witnesses */}
       {witness.transactions.length >= 2 && (
         <div
-          className={`flex flex-wrap items-center gap-1.5 border-b border-[#E6E8EC] px-4 py-2 text-[11px] sm:px-5 ${
+          className={`flex flex-wrap items-center gap-1.5 border-b border-slate-200/70 px-4 py-2 text-[11.5px] sm:px-5 ${
             hasReorder
               ? "bg-[#FFFBEB] text-[#92400E]"
-              : "bg-white text-[#475569]"
+              : "bg-[#F8FAFC] text-[#334155]"
           }`}
         >
           <span className="font-semibold text-[#0F172A]">
@@ -322,22 +323,22 @@ function WitnessReceiptCard({
         </div>
       )}
 
-      {/* Desktop Visual Receipt Table (`sm+`) */}
+      {/* Desktop Visual Receipt Table (`sm+`) — Ramp/Stripe Financial Ledger */}
       <div className="hidden sm:block">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-[#E6E8EC] text-[11px] font-medium text-[#94A3B8]">
-              <th className="px-5 py-2.5 font-medium">Chuỗi hóa đơn</th>
-              <th className="px-3 py-2.5 text-right font-medium">
+            <tr className="border-b border-slate-200/80 bg-[#FAFBFC] text-[11px] font-semibold uppercase tracking-[0.03em] text-[#64748B]">
+              <th className="px-5 py-2.5 font-semibold">Chuỗi hóa đơn</th>
+              <th className="px-3 py-2.5 text-right font-semibold">
                 Theo thể lệ
               </th>
-              <th className="px-3 py-2.5 text-right font-medium">
+              <th className="px-3 py-2.5 text-right font-semibold">
                 Theo cấu hình
               </th>
-              <th className="px-5 py-2.5 text-right font-medium">Chênh lệch</th>
+              <th className="px-5 py-2.5 text-right font-semibold">Chênh lệch</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E6E8EC]/80">
+          <tbody className="divide-y divide-slate-200/70">
             {witness.transactions.map((tx, i) => {
               const pStep = witness.promise_trace.steps[i];
               const cStep = witness.config_trace.steps[i];
@@ -345,22 +346,36 @@ function WitnessReceiptCard({
               const cReward = cStep?.final_net_reward ?? 0;
               const stepDiff = pReward - cReward;
               const meta = orderMeta[i];
+              const isDivergingRow = stepDiff !== 0;
 
               return (
-                <tr key={tx.tx_index ?? i} className="align-top">
-                  <td className="px-5 py-3">
+                <tr
+                  key={tx.tx_index ?? i}
+                  className={`align-top transition ${
+                    isDivergingRow
+                      ? "bg-[#FFF5F5]/65 hover:bg-[#FFF1F2]/80"
+                      : "bg-white hover:bg-[#F8FAFC]/70"
+                  }`}
+                >
+                  <td className="px-5 py-3.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold tabular-nums text-[#0F172A]">
+                      <span
+                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                          isDivergingRow
+                            ? "bg-[#FEE2E2] text-[#991B1B]"
+                            : "bg-slate-100 text-[#334155]"
+                        }`}
+                      >
                         Đơn #{tx.tx_index ?? i + 1}
                       </span>
-                      <span className="font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                      <span className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
                         {formatVnd(tx.gross_amount ?? 0)}
                       </span>
                       <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${
+                        className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${
                           tx.status === "SUCCESS"
-                            ? "bg-[#ECFDF5] text-[#047857]"
-                            : "bg-[#FFFBEB] text-[#B45309]"
+                            ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                            : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
                         }`}
                       >
                         {STATUS_LABELS[tx.status ?? "SUCCESS"]}
@@ -368,17 +383,17 @@ function WitnessReceiptCard({
                           ` ${formatVnd(tx.refund_amount ?? 0)}`}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
-                      <span className="tabular-nums">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
+                      <span className="font-mono tabular-nums text-[#334155]">
                         Tạo #{meta.createdOrder} (Ngày {meta.createdDay} ·{" "}
                         {formatMinuteOfDay(meta.createdMinute)})
                       </span>
-                      <span className="text-[#CBD5E1]">→</span>
+                      <span className="text-[#94A3B8]">→</span>
                       <span
-                        className={`tabular-nums ${
+                        className={`font-mono tabular-nums ${
                           meta.paidRank && meta.paidRank !== meta.createdOrder
                             ? "font-semibold text-[#B45309]"
-                            : ""
+                            : "text-[#334155]"
                         }`}
                       >
                         {meta.paidRank
@@ -407,33 +422,33 @@ function WitnessReceiptCard({
                     </div>
                   </td>
 
-                  <td className="px-3 py-3 text-right">
+                  <td className="px-3 py-3.5 text-right">
                     <div className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
                       {formatVnd(pReward)}
                     </div>
                     {pStep?.rejection_or_adjustment_reasons?.[0] && (
-                      <div className="ml-auto mt-0.5 max-w-[180px] text-[10.5px] leading-snug text-[#94A3B8]">
+                      <div className="ml-auto mt-1 max-w-[190px] text-[11px] leading-snug text-[#475569]">
                         {pStep.rejection_or_adjustment_reasons[0]}
                       </div>
                     )}
                   </td>
 
-                  <td className="px-3 py-3 text-right">
+                  <td className="px-3 py-3.5 text-right">
                     <div className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
                       {formatVnd(cReward)}
                     </div>
                     {cStep?.rejection_or_adjustment_reasons?.[0] && (
-                      <div className="ml-auto mt-0.5 max-w-[180px] text-[10.5px] leading-snug text-[#94A3B8]">
+                      <div className="ml-auto mt-1 max-w-[190px] text-[11px] leading-snug text-[#475569]">
                         {cStep.rejection_or_adjustment_reasons[0]}
                       </div>
                     )}
                   </td>
 
-                  <td className="px-5 py-3 text-right font-mono text-[13px] font-semibold tabular-nums">
+                  <td className="px-5 py-3.5 text-right font-mono text-[13px] font-semibold tabular-nums">
                     {stepDiff === 0 ? (
-                      <span className="text-[#94A3B8]">0đ</span>
+                      <span className="text-[#64748B]">0đ</span>
                     ) : (
-                      <span className="text-[#B91C1C]">
+                      <span className="inline-flex items-center rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[#B91C1C]">
                         {stepDiff > 0 ? "-" : "+"}
                         {formatVnd(Math.abs(stepDiff))}
                       </span>
@@ -447,7 +462,7 @@ function WitnessReceiptCard({
       </div>
 
       {/* Mobile Receipt Timeline Cards (Zero Horizontal Overflow on 390px!) */}
-      <div className="divide-y divide-[#E6E8EC] sm:hidden">
+      <div className="divide-y divide-slate-200/80 sm:hidden">
         {witness.transactions.map((tx, i) => {
           const pStep = witness.promise_trace.steps[i];
           const cStep = witness.config_trace.steps[i];
@@ -455,23 +470,35 @@ function WitnessReceiptCard({
           const cReward = cStep?.final_net_reward ?? 0;
           const stepDiff = pReward - cReward;
           const meta = orderMeta[i];
+          const isDivergingRow = stepDiff !== 0;
 
           return (
-            <div key={tx.tx_index ?? i} className="space-y-2 px-4 py-3 text-xs">
+            <div
+              key={tx.tx_index ?? i}
+              className={`space-y-2 px-4 py-3 text-xs ${
+                isDivergingRow ? "bg-[#FFF5F5]/60" : "bg-white"
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-semibold tabular-nums text-[#0F172A]">
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                      isDivergingRow
+                        ? "bg-[#FEE2E2] text-[#991B1B]"
+                        : "bg-slate-100 text-[#334155]"
+                    }`}
+                  >
                     Đơn #{tx.tx_index ?? i + 1}
                   </span>
-                  <span className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                  <span className="font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
                     {formatVnd(tx.gross_amount ?? 0)}
                   </span>
                 </div>
                 <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${
+                  className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${
                     tx.status === "SUCCESS"
-                      ? "bg-[#ECFDF5] text-[#047857]"
-                      : "bg-[#FFFBEB] text-[#B45309]"
+                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                      : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
                   }`}
                 >
                   {STATUS_LABELS[tx.status ?? "SUCCESS"]}
@@ -479,7 +506,7 @@ function WitnessReceiptCard({
               </div>
 
               <div className="space-y-0.5 text-[11px] tabular-nums text-[#475569]">
-                <div>
+                <div className="font-mono text-[#334155]">
                   Tạo #{meta.createdOrder} (Ngày {meta.createdDay} ·{" "}
                   {formatMinuteOfDay(meta.createdMinute)}) →{" "}
                   <span
@@ -502,24 +529,24 @@ function WitnessReceiptCard({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F8F9FB] px-2.5 py-2 text-[11px]">
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-[11px]">
                 <div>
-                  <div className="text-[#94A3B8]">Thể lệ</div>
+                  <div className="text-[#64748B]">Thể lệ</div>
                   <div className="font-mono font-semibold tabular-nums text-[#0F172A]">
                     {formatVnd(pReward)}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[#94A3B8]">Cấu hình</div>
+                  <div className="text-[#64748B]">Cấu hình</div>
                   <div className="font-mono font-semibold tabular-nums text-[#0F172A]">
                     {formatVnd(cReward)}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[#94A3B8]">Lệch</div>
+                  <div className="text-[#64748B]">Lệch</div>
                   <div
                     className={`font-mono font-semibold tabular-nums ${
-                      stepDiff === 0 ? "text-[#94A3B8]" : "text-[#B91C1C]"
+                      stepDiff === 0 ? "text-[#64748B]" : "text-[#B91C1C]"
                     }`}
                   >
                     {stepDiff === 0
@@ -533,29 +560,34 @@ function WitnessReceiptCard({
         })}
       </div>
 
-      {/* Discrepancy Traceability Strip: Policy Excerpt -> Config Field -> Invoice Calculation */}
+      {/* Connected 3-Step Traceability Stepper: Policy Excerpt -> Config Field -> Invoice Calculation */}
       {hasTraceData && (
-        <div className="border-t border-[#E6E8EC] bg-white px-4 py-3 text-[11px] sm:px-5">
-          <div className="mb-2 font-semibold text-[#0F172A]">
-            Truy vết khoản lệch (Thể lệ → Cấu hình → Phép tính trên hóa đơn)
+        <div className="border-t border-slate-200/80 bg-[#FAFBFC] px-4 py-3.5 text-[11.5px] sm:px-5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="font-semibold tracking-[-0.01em] text-[#0F172A]">
+              Truy vết khoản lệch (Thể lệ → Cấu hình → Phép tính trên hóa đơn)
+            </span>
           </div>
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                1. Đoạn thể lệ
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            <div className="rounded-lg border border-slate-200/90 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-slate-100 font-mono text-[10px] font-bold text-[#0F172A]">
+                  1
+                </span>
+                <span>1. Đoạn thể lệ</span>
               </div>
               {groundingExcerpts.length > 0 ? (
-                <ul className="mt-1 space-y-1 text-[#0F172A]">
+                <ul className="mt-2 space-y-1.5 text-[#0F172A]">
                   {groundingExcerpts.slice(0, 3).map((g) => (
                     <li key={`${g.field_path}-${g.clause_id ?? ""}`}>
-                      <span className="font-mono text-[10.5px] font-medium">
+                      <span className="font-mono text-[10.5px] font-semibold">
                         {g.field_path}
                       </span>
-                      <span className="ml-1 rounded bg-white px-1 py-0.5 text-[10px] text-[#475569]">
+                      <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
                         {FIELD_ORIGIN_LABELS[g.origin]}
                       </span>
                       {g.source_excerpt && (
-                        <div className="text-[10.5px] italic text-[#475569]">
+                        <div className="mt-0.5 text-[11px] italic text-[#475569]">
                           &ldquo;{g.source_excerpt}&rdquo;
                         </div>
                       )}
@@ -563,7 +595,7 @@ function WitnessReceiptCard({
                   ))}
                 </ul>
               ) : (
-                <p className="mt-1 leading-relaxed text-[#0F172A]">
+                <p className="mt-2 leading-relaxed text-[#0F172A]">
                   {promiseSpec?.source_text ||
                     promiseTextFallback ||
                     relevantSemanticDiffs[0]?.promise_plain_vi ||
@@ -572,40 +604,52 @@ function WitnessReceiptCard({
               )}
             </div>
 
-            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                2. Trường cấu hình gây lệch
+            <div className="rounded-lg border border-slate-200/90 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#FDF2F8] font-mono text-[10px] font-bold text-[#A50064]">
+                  2
+                </span>
+                <span>2. Trường cấu hình gây lệch</span>
               </div>
               {relevantSemanticDiffs.length > 0 ? (
-                <ul className="mt-1 space-y-1.5 text-[#0F172A]">
+                <ul className="mt-2 space-y-1.5 text-[#0F172A]">
                   {relevantSemanticDiffs.slice(0, 2).map((d) => (
-                    <li key={d.dimension_id}>
-                      <div className="font-semibold">{d.dimension_title_vi}</div>
-                      <div className="text-[#B91C1C]">Cấu hình: {d.config_plain_vi}</div>
-                      <div className="text-[#047857]">Thể lệ: {d.promise_plain_vi}</div>
+                    <li key={d.dimension_id} className="space-y-0.5">
+                      <div className="font-semibold text-[#0F172A]">
+                        {d.dimension_title_vi}
+                      </div>
+                      <div className="text-[11px] text-[#B91C1C]">
+                        Cấu hình: {d.config_plain_vi}
+                      </div>
+                      <div className="text-[11px] text-[#065F46]">
+                        Thể lệ: {d.promise_plain_vi}
+                      </div>
                     </li>
                   ))}
                 </ul>
               ) : relevantDiffs.length > 0 ? (
-                <ul className="mt-1 space-y-1 font-mono text-[10.5px]">
+                <ul className="mt-2 space-y-1 font-mono text-[10.5px]">
                   {relevantDiffs.slice(0, 3).map((d) => (
                     <li key={d.field_path} className="break-all">
                       <span className="font-semibold text-[#0F172A]">{d.field_path}</span>:{" "}
                       <span className="text-[#B91C1C]">{JSON.stringify(d.config_value)}</span> →{" "}
-                      <span className="text-[#047857]">{JSON.stringify(d.promise_value)}</span>
+                      <span className="text-[#065F46]">{JSON.stringify(d.promise_value)}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-1 text-[#475569]">Xem bảng sai khác IR ở lớp kỹ thuật.</p>
+                <p className="mt-2 text-[#475569]">Xem bảng sai khác IR ở lớp kỹ thuật.</p>
               )}
             </div>
 
-            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-                3. Phép tính trên hóa đơn
+            <div className="rounded-lg border border-slate-200/90 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#475569]">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#FEF2F2] font-mono text-[10px] font-bold text-[#B91C1C]">
+                  3
+                </span>
+                <span>3. Phép tính trên hóa đơn</span>
               </div>
-              <ul className="mt-1 space-y-1 text-[#0F172A]">
+              <ul className="mt-2 space-y-1.5 text-[#0F172A]">
                 {(divergingSteps.length > 0
                   ? divergingSteps
                   : witness.transactions.map((tx, idx) => ({
@@ -625,15 +669,15 @@ function WitnessReceiptCard({
                       Đơn #{s.tx.tx_index ?? s.idx + 1} ({formatVnd(s.tx.gross_amount ?? 0)}):
                     </span>{" "}
                     Thể lệ{" "}
-                    <span className="font-mono font-semibold">{formatVnd(s.pReward)}</span> vs Cấu hình{" "}
-                    <span className="font-mono font-semibold">{formatVnd(s.cReward)}</span> →{" "}
-                    <span className="font-mono font-semibold text-[#B91C1C]">
+                    <span className="font-mono font-semibold tabular-nums">{formatVnd(s.pReward)}</span> vs Cấu hình{" "}
+                    <span className="font-mono font-semibold tabular-nums">{formatVnd(s.cReward)}</span> →{" "}
+                    <span className="font-mono font-semibold tabular-nums text-[#B91C1C]">
                       lệch {s.diff > 0 ? "-" : "+"}
                       {formatVnd(Math.abs(s.diff))}
                     </span>
                     {(s.pStep?.rejection_or_adjustment_reasons?.[0] ||
                       s.cStep?.rejection_or_adjustment_reasons?.[0]) && (
-                      <div className="text-[10.5px] text-[#475569]">
+                      <div className="mt-0.5 text-[10.5px] text-[#475569]">
                         {[
                           s.pStep?.rejection_or_adjustment_reasons?.[0]
                             ? `Thể lệ: ${s.pStep.rejection_or_adjustment_reasons[0]}`
@@ -655,8 +699,8 @@ function WitnessReceiptCard({
       )}
 
       {/* Bottom Financial Settlement Summary — Largest Focal Figure */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E8EC] bg-[#F8F9FB] px-4 py-3.5 sm:px-5">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-[#F8FAFC] px-4 py-3.5 sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
           <div>
             <span className="text-[#475569]">Theo thể lệ: </span>
             <strong className="font-mono text-sm font-semibold tabular-nums text-[#0F172A]">
@@ -671,9 +715,11 @@ function WitnessReceiptCard({
           </div>
         </div>
 
-        <div className="flex items-baseline gap-2">
-          <span className="text-xs font-medium text-[#475569]">Chênh lệch</span>
-          <span className="font-mono text-xl font-bold tracking-tight tabular-nums text-[#B91C1C] sm:text-2xl">
+        <div className="flex items-baseline gap-2.5">
+          <span className="text-xs font-semibold uppercase tracking-[0.03em] text-[#64748B]">
+            Chênh lệch
+          </span>
+          <span className="font-mono text-xl font-bold tracking-[-0.025em] tabular-nums text-[#B91C1C] sm:text-2xl">
             {witness.delta_vnd > 0 ? "-" : "+"}
             {formatVnd(absDelta)}
           </span>
@@ -681,26 +727,26 @@ function WitnessReceiptCard({
       </div>
 
       {/* Ready-to-Copy Question for Marketing / Legal */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E6E8EC] bg-white px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 bg-white px-4 py-3 sm:px-5">
         <div className="flex min-w-0 flex-1 items-start gap-2 text-xs text-[#475569]">
-          <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+          <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B]" />
           <p className="leading-relaxed">
-            <span className="font-medium text-[#0F172A]">Hỏi nhanh Marketing/Pháp chế:</span>{" "}
+            <span className="font-semibold text-[#0F172A]">Hỏi nhanh Marketing/Pháp chế:</span>{" "}
             &ldquo;{marketingQuestion}&rdquo;
           </p>
         </div>
         <button
           type="button"
           onClick={copyQuestion}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+          className="btn-secondary h-8 shrink-0 px-2.5"
         >
           {copiedQuestion ? (
             <>
-              <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép
+              <Check className="h-3.5 w-3.5 text-[#059669]" /> Đã chép
             </>
           ) : (
             <>
-              <Copy className="h-3.5 w-3.5 text-[#475569]" /> Chép câu hỏi
+              <Copy className="h-3.5 w-3.5 text-[#64748B]" /> Chép câu hỏi
             </>
           )}
         </button>
@@ -848,9 +894,10 @@ export function VerificationResultsPanel({
 
   const verdictTheme = isBlocked
     ? {
-        card: "border-[#FECACA] bg-[#FEF2F2]",
+        card: "surface-card relative overflow-hidden bg-gradient-to-br from-[#FFF5F5]/80 via-white to-white",
+        rail: "bg-[#DC2626]",
         dot: "bg-[#DC2626] animate-pulse",
-        badge: "border-[#FECACA] bg-white text-[#B91C1C]",
+        badge: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
         title: comparisonLabel,
         subtitle: isInsufficientCommitment
           ? "Văn bản hiện tại chưa chứa cam kết chi trả / hoàn tiền có nghĩa nghiệp vụ."
@@ -864,9 +911,10 @@ export function VerificationResultsPanel({
       }
     : isReview
       ? {
-          card: "border-[#FDE68A] bg-[#FFFBEB]",
+          card: "surface-card relative overflow-hidden bg-gradient-to-br from-[#FFFBEB]/85 via-white to-white",
+          rail: "bg-[#D97706]",
           dot: "bg-[#D97706]",
-          badge: "border-[#FDE68A] bg-white text-[#B45309]",
+          badge: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
           title: comparisonLabel,
           subtitle: isInsufficientCommitment
             ? "Văn bản hiện tại chưa chứa cam kết chi trả / hoàn tiền có nghĩa nghiệp vụ (như lời chúc, thủ tục hoặc con số không kèm quyền lợi). Hệ thống không suy diễn giá trị mặc định thành thiệt hại hay quyết định chặn."
@@ -878,9 +926,10 @@ export function VerificationResultsPanel({
                 : "Phần công thức đã mô hình hóa khớp nhau, nhưng thể lệ vẫn còn điều khoản ngoài cấu hình hoặc mâu thuẫn có thể làm đổi kết quả — cần người duyệt chốt.",
         }
       : {
-          card: "border-[#A7F3D0] bg-[#ECFDF5]",
+          card: "surface-card relative overflow-hidden bg-gradient-to-br from-[#ECFDF5]/80 via-white to-white",
+          rail: "bg-[#059669]",
           dot: "bg-[#059669]",
-          badge: "border-[#A7F3D0] bg-white text-[#047857]",
+          badge: "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",
           title: comparisonLabel,
           subtitle: `Phạm vi PASS: chỉ khẳng định không có sai lệch tiền giữa thể lệ và cấu hình cho các điều khoản đã mô hình hóa trong tối đa ${horizonK} giao dịch liên tiếp.`,
         };
@@ -917,17 +966,22 @@ export function VerificationResultsPanel({
 
   return (
     <div className="space-y-4">
-      {/* 1. HERO VERDICT CARD — Calm, Decisive, Above The Fold */}
+      {/* 1. HERO VERDICT CARD — 3-Tier Stripe Radar Architecture */}
       <section
         id="the-phan-quyet"
         aria-live="polite"
-        className={`rounded-xl border p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5 ${verdictTheme.card}`}
+        className={`animate-reveal py-4 pl-5 pr-4 sm:py-5 sm:pl-6 sm:pr-5 ${verdictTheme.card}`}
       >
+        <span
+          aria-hidden="true"
+          className={`absolute inset-y-0 left-0 w-1 ${verdictTheme.rail}`}
+        />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
+            {/* Tier 1: Status Bar (Comparison + Backend Gate + Version Hash) */}
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${verdictTheme.badge}`}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-semibold ${verdictTheme.badge}`}
               >
                 <span className={`h-2 w-2 rounded-full ${verdictTheme.dot}`} />
                 Đối chiếu:{" "}
@@ -940,34 +994,42 @@ export function VerificationResultsPanel({
                       : `Khớp (K ≤ ${horizonK})`}
               </span>
               <span
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
                   backendGateDecision === "PASS"
-                    ? "border-[#A7F3D0] bg-white text-[#047857]"
+                    ? "border-[#A7F3D0] bg-white text-[#065F46]"
                     : backendGateDecision === "REVIEW_REQUIRED"
-                      ? "border-[#FDE68A] bg-white text-[#B45309]"
+                      ? "border-[#FDE68A] bg-white text-[#92400E]"
                       : "border-[#FECACA] bg-white text-[#B91C1C]"
                 }`}
               >
                 {matchedCiGate ? "Cổng CI:" : "Quyết định phát hành:"}{" "}
                 {gateDecisionBadgeText}
               </span>
-              <span className="rounded-md border border-[#E6E8EC] bg-white/80 px-1.5 py-0.5 font-mono text-[10.5px] text-[#475569]">
+              <span
+                title="Mã băm SHA-256 phiên bản Thể lệ ↔ Cấu hình đang hiển thị"
+                className="rounded-md border border-slate-200/90 bg-white/90 px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#475569]"
+              >
                 #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
               </span>
             </div>
 
-            <h2 className="mt-2 text-lg font-bold tracking-tight tabular-nums text-[#0F172A] sm:text-xl">
+            {/* Tier 2: Focal Verdict Headline + Precision Scope Subtitle */}
+            <h2 className="mt-2.5 text-xl font-bold tracking-[-0.02em] tabular-nums text-[#0F172A] sm:text-[22px]">
               {verdictTheme.title}
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#475569] sm:text-[13px]">
+            <p className="mt-1 text-xs leading-relaxed text-[#334155] sm:text-[13px]">
               {verdictTheme.subtitle}
             </p>
-            <div className="mt-2 rounded-lg border border-black/5 bg-white/75 px-3 py-2 text-xs text-[#0F172A]">
-              <span className="font-semibold">Bước tiếp theo:</span>{" "}
-              <span className="text-[#334155]">{nextStepOwnerVi}</span>
+
+            {/* Tier 3: Structured Next-Step Owner + Backend Basis */}
+            <div className="mt-3 rounded-lg border border-slate-200/80 bg-white/90 px-3.5 py-2.5 text-xs text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+              <div className="leading-relaxed">
+                <span className="font-semibold text-[#0F172A]">Bước tiếp theo:</span>{" "}
+                <span className="text-[#334155]">{nextStepOwnerVi}</span>
+              </div>
               {backendGateReason && (
-                <div className="mt-1 text-[11px] text-[#475569]">
-                  <span className="font-medium text-[#0F172A]">
+                <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11.5px] leading-relaxed text-[#475569]">
+                  <span className="font-semibold text-[#334155]">
                     Căn cứ từ backend:
                   </span>{" "}
                   {backendGateReason}
@@ -980,16 +1042,16 @@ export function VerificationResultsPanel({
             <button
               type="button"
               onClick={copyPermalink}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#475569] transition hover:text-[#0F172A]"
+              className="btn-secondary h-8 px-2.5"
               title="Sao chép liên kết biên bản kiểm duyệt"
             >
               {copiedLink ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép
+                  <Check className="h-3.5 w-3.5 text-[#059669]" /> Đã chép
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy className="h-3.5 w-3.5 text-[#64748B]" />
                   <span className="hidden sm:inline">Chia sẻ</span>
                 </>
               )}
@@ -997,10 +1059,10 @@ export function VerificationResultsPanel({
             {!readOnly && (
               <Link
                 href={`/runs/${result.run_id}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] bg-white text-[#475569] transition hover:text-[#0F172A]"
+                className="btn-secondary h-8 w-8 px-0"
                 title="Mở biên bản kiểm duyệt độc lập"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#64748B]" />
               </Link>
             )}
           </div>
@@ -1008,12 +1070,12 @@ export function VerificationResultsPanel({
 
         {/* Inline Orange-Clause Sign-Off when relevant */}
         {hasUnmodeledWarning && (
-          <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-[#FDE68A] bg-white/80 px-3 py-2 text-xs font-medium text-[#B45309]">
+          <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/80 px-3.5 py-2.5 text-xs font-medium text-[#92400E] transition hover:bg-[#FFFBEB]">
             <input
               type="checkbox"
               checked={ackUnmodeled}
               onChange={(e) => setAckUnmodeled(e.target.checked)}
-              className="rounded border-amber-400"
+              className="rounded border-amber-400 accent-[#A50064]"
             />
             <span>
               Tôi đã rà soát thủ công các điều khoản ngoài phạm vi cấu hình (màu cam)
@@ -1021,8 +1083,8 @@ export function VerificationResultsPanel({
           </label>
         )}
 
-        {/* Primary Action Bar */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        {/* Primary Action Bar — Single Clear Primary CTA */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {!verification.is_equivalent &&
             !isInconclusive &&
             !isInsufficientCommitment &&
@@ -1032,9 +1094,9 @@ export function VerificationResultsPanel({
               <button
                 type="button"
                 onClick={() => onApplyConfigPatch(dual_patch.patched_config_spec)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+                className="btn-primary h-10 px-4 sm:h-9"
               >
-                <Wrench className="h-3.5 w-3.5" />
+                <Wrench className="h-3.5 w-3.5 text-[#F472B6]" />
                 Áp dụng bản vá cấu hình
               </button>
             )}
@@ -1048,16 +1110,16 @@ export function VerificationResultsPanel({
                   `${primaryWitness.direction === "BROKEN_PROMISE" ? "Trả thiếu" : "Chi vượt"} ${formatVnd(Math.abs(primaryWitness.delta_vnd))} (${primaryWitness.transactions.length} đơn)`,
                 )
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+              className="btn-secondary h-10 px-3.5 sm:h-9"
             >
               {savedNotice ? (
                 <>
-                  <BookmarkCheck className="h-3.5 w-3.5 text-[#047857]" />
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[#059669]" />
                   Đã lưu hồi quy ({savedCaseCount})
                 </>
               ) : (
                 <>
-                  <BookmarkPlus className="h-3.5 w-3.5 text-[#475569]" />
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#64748B]" />
                   Lưu kịch bản hồi quy
                   {savedCaseCount > 0 ? ` (${savedCaseCount})` : ""}
                 </>
@@ -1069,11 +1131,11 @@ export function VerificationResultsPanel({
             type="button"
             onClick={() => void handleTriggerCi()}
             disabled={runningCi}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition disabled:opacity-50 ${
+            className={
               verification.is_equivalent || readOnly
-                ? "bg-[#111827] text-white hover:bg-[#1F2937]"
-                : "border border-[#E6E8EC] bg-white text-[#0F172A] hover:bg-[#F8F9FB]"
-            }`}
+                ? "btn-primary h-10 px-4 sm:h-9"
+                : "btn-secondary h-10 px-3.5 font-semibold sm:h-9"
+            }
           >
             <Play className="h-3.5 w-3.5" />
             {runningCi ? "Đang chấm CI…" : "Chạy cổng CI"}
@@ -1084,21 +1146,21 @@ export function VerificationResultsPanel({
         {matchedCiGate && (
           <div
             role="status"
-            className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+            className={`animate-reveal mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
               matchedCiGate.gate_decision === "PASS"
-                ? "border-[#A7F3D0] bg-white text-[#047857]"
+                ? "border-[#A7F3D0] bg-[#ECFDF5]/80 text-[#065F46]"
                 : matchedCiGate.gate_decision === "REVIEW_REQUIRED"
-                  ? "border-[#FDE68A] bg-white text-[#B45309]"
-                  : "border-[#FECACA] bg-white text-[#B91C1C]"
+                  ? "border-[#FDE68A] bg-[#FFFBEB]/90 text-[#92400E]"
+                  : "border-[#FECACA] bg-[#FEF2F2]/90 text-[#B91C1C]"
             }`}
           >
             <div className="flex items-center gap-2 font-semibold">
               {matchedCiGate.gate_decision === "PASS" ? (
-                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#059669]" />
               ) : matchedCiGate.gate_decision === "REVIEW_REQUIRED" ? (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706]" />
               ) : (
-                <AlertOctagon className="h-4 w-4 shrink-0" />
+                <AlertOctagon className="h-4 w-4 shrink-0 text-[#DC2626]" />
               )}
               <span>
                 {matchedCiGate.gate_decision === "PASS"
@@ -1108,13 +1170,13 @@ export function VerificationResultsPanel({
                     : "Chặn phát hành (BLOCK_RELEASE)"}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-[#475569]">
+            <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-[#334155]">
               <span>
                 Hồi quy: {matchedCiGate.regression_passed_count} đạt ·{" "}
                 {matchedCiGate.regression_failed_count} trượt
               </span>
               {matchedCiGate.audit_id && (
-                <span className="hidden font-mono text-[#94A3B8] sm:inline">
+                <span className="hidden rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10.5px] text-[#475569] sm:inline">
                   {matchedCiGate.audit_id}
                 </span>
               )}

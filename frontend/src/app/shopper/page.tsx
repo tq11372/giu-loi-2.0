@@ -95,7 +95,7 @@ const DEFAULT_WALLET_VOUCHERS: string[] = [
 ];
 
 const INPUT_CLS =
-  "h-9 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs text-[#0F172A] transition focus:border-[#111827] focus:outline-none focus:ring-2 focus:ring-[#111827]/10";
+  "h-9 w-full rounded-lg border border-slate-200/90 bg-white px-3 text-xs text-[#0F172A] transition focus:border-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#A50064]/15";
 
 function minuteToTimeStr(minOfDay: number): string {
   const clamped = Math.max(0, Math.min(1439, Math.floor(minOfDay)));
@@ -242,11 +242,11 @@ export default function ShopperAssistantPage() {
       response?.result.unlock_reward_advice);
 
   return (
-    <div className="mx-auto max-w-[1360px] space-y-4 px-3 py-4 sm:px-6 sm:py-5">
-      {/* Top Compact Header & Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-[1380px] space-y-4 px-3 py-4 sm:px-6 sm:py-5">
+      {/* Top Unified Header & Mode Switcher */}
+      <div className="cmd-bar flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
         <div>
-          <h1 className="text-lg font-bold tracking-tight text-[#0F172A]">
+          <h1 className="text-lg font-bold tracking-[-0.02em] text-[#0F172A]">
             Góc khách hàng & tối ưu giỏ hàng
           </h1>
           <p className="mt-0.5 text-xs text-[#475569]">
@@ -254,13 +254,13 @@ export default function ShopperAssistantPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-[#E6E8EC] bg-white p-0.5 text-xs shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="inline-flex rounded-lg border border-slate-200/90 bg-[#F3F5F8] p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab("SINGLE_CART")}
-            className={`rounded-md px-3 py-1.5 font-medium transition ${
+            className={`rounded-md px-3 py-1.5 font-semibold transition ${
               activeTab === "SINGLE_CART"
-                ? "bg-[#111827] text-white"
+                ? "bg-[#0F172A] text-white shadow-sm"
                 : "text-[#475569] hover:text-[#0F172A]"
             }`}
           >
@@ -272,9 +272,9 @@ export default function ShopperAssistantPage() {
               setActiveTab("SPLIT_MULTI");
               if (!splitResult) void runSplitOptimizer();
             }}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
               activeTab === "SPLIT_MULTI"
-                ? "bg-[#111827] text-white"
+                ? "bg-[#0F172A] text-white shadow-sm"
                 : "text-[#475569] hover:text-[#0F172A]"
             }`}
           >
@@ -287,7 +287,7 @@ export default function ShopperAssistantPage() {
       {/* Quick Presets for Single Cart */}
       {activeTab === "SINGLE_CART" && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[#94A3B8]">
+          <span className="text-[11px] font-semibold text-[#64748B]">
             Tình huống mẫu:
           </span>
           {SHOPPER_PRESETS.map((p) => (
@@ -299,7 +299,7 @@ export default function ShopperAssistantPage() {
                 setPlannedTx(p.tx);
                 void runCheck(p.tnc, p.tx);
               }}
-              className="rounded-lg border border-[#E6E8EC] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] transition hover:border-[#111827]/30 hover:text-[#0F172A]"
+              className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-[#334155] shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition hover:border-[#A50064]/40 hover:bg-[#FDF2F8]/40 hover:text-[#A50064]"
             >
               {p.label}
             </button>

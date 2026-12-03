@@ -64,29 +64,29 @@ export default function PermalinkRunPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1040px] space-y-5 px-3 py-5 sm:px-6 sm:py-6">
+    <div className="mx-auto max-w-[1060px] space-y-5 px-3 py-5 sm:px-6 sm:py-6">
       {/* Top Action Strip */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8F9FB]"
+          className="btn-secondary h-9"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Quay về Kiểm duyệt (Studio)
+          <ArrowLeft className="h-3.5 w-3.5 text-[#64748B]" /> Quay về Kiểm duyệt (Studio)
         </Link>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleCopyUrl}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-[#F8F9FB]"
+            className="btn-secondary h-9"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#047857]" /> Đã chép liên kết
+                <Check className="h-3.5 w-3.5 text-[#059669]" /> Đã chép liên kết
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-[#475569]" /> Sao chép liên kết
+                <Copy className="h-3.5 w-3.5 text-[#64748B]" /> Sao chép liên kết
               </>
             )}
           </button>
@@ -95,9 +95,9 @@ export default function PermalinkRunPage() {
             onClick={() => {
               if (typeof window !== "undefined") window.print();
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-[#1F2937]"
+            className="btn-primary h-9"
           >
-            <Printer className="h-3.5 w-3.5" /> In / Xuất PDF
+            <Printer className="h-3.5 w-3.5 text-[#F472B6]" /> In / Xuất PDF
           </button>
         </div>
       </div>
@@ -111,7 +111,7 @@ export default function PermalinkRunPage() {
           <button
             type="button"
             onClick={loadRun}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2]"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-3 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEF2F2]"
           >
             <RefreshCw className="h-3 w-3" /> Thử lại
           </button>
@@ -120,8 +120,8 @@ export default function PermalinkRunPage() {
 
       {!data && !err && (
         <div className="surface-card space-y-3 p-6">
-          <div className="h-5 w-56 animate-pulse rounded bg-slate-100" />
-          <div className="h-24 w-full animate-pulse rounded-lg bg-[#F8F9FB]" />
+          <div className="skeleton-shimmer h-5 w-56 rounded-md" />
+          <div className="skeleton-shimmer h-28 w-full rounded-lg" />
         </div>
       )}
 
@@ -130,10 +130,10 @@ export default function PermalinkRunPage() {
           {data.is_legacy_ungrounded_record && (
             <div
               role="status"
-              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-xs text-[#92400E]"
+              className="surface-card animate-reveal flex flex-wrap items-start justify-between gap-3 border-l-4 border-l-[#D97706] bg-gradient-to-r from-[#FFFBEB]/80 via-white to-white p-4 text-xs text-[#92400E]"
             >
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
                 <div>
                   <p className="font-semibold text-[#0F172A]">
                     Bản ghi lưu cũ thiếu căn cứ trích xuất theo trường
@@ -145,36 +145,36 @@ export default function PermalinkRunPage() {
               </div>
               <Link
                 href="/"
-                className="no-print inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-[#1F2937]"
+                className="no-print btn-primary h-8 shrink-0"
               >
                 Chạy lại trong Studio
               </Link>
             </div>
           )}
-          {/* Clean Financial Audit Certificate Header */}
-          <section className="surface-card overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EC] bg-[#F8F9FB] px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#111827] text-white">
+          {/* Official Fintech Verification Dossier Certificate Header */}
+          <section className="surface-card animate-reveal overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-[#FAFBFC] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0F172A] text-white shadow-[0_1px_2px_rgba(15,23,42,0.16)]">
                   <FileCheck2 className="h-4 w-4 text-[#F472B6]" />
                 </span>
                 <div>
-                  <h1 className="text-sm font-bold text-[#0F172A]">
+                  <h1 className="text-[15px] font-bold tracking-[-0.015em] text-[#0F172A]">
                     Biên bản kiểm duyệt khuyến mãi
                   </h1>
-                  <p className="text-[11px] text-[#475569]">
+                  <p className="text-[11.5px] text-[#475569]">
                     Ảnh chụp cố định phục vụ đối chiếu giữa Vận hành, QA và Pháp chế
                   </p>
                 </div>
               </div>
-              <span className="rounded-md border border-[#E6E8EC] bg-white px-2.5 py-1 font-mono text-[11px] text-[#475569]">
+              <span className="rounded-md border border-slate-200/90 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-[#334155]">
                 ID: {data.run_id.slice(0, 13)}
               </span>
             </div>
 
-            <dl className="grid grid-cols-2 gap-4 border-b border-[#E6E8EC] px-5 py-3.5 text-xs sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-4 border-b border-slate-200/80 bg-white px-5 py-3.5 text-xs sm:grid-cols-4">
               <div className="min-w-0">
-                <dt className="text-[11px] text-[#94A3B8]">Chiến dịch</dt>
+                <dt className="text-[11px] font-medium text-[#64748B]">Chiến dịch</dt>
                 <dd
                   className="mt-0.5 truncate font-mono font-semibold text-[#0F172A]"
                   title={data.campaign_id}
@@ -183,13 +183,13 @@ export default function PermalinkRunPage() {
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] text-[#94A3B8]">Thời điểm tạo</dt>
+                <dt className="text-[11px] font-medium text-[#64748B]">Thời điểm tạo</dt>
                 <dd className="mt-0.5 truncate font-mono tabular-nums text-[#0F172A]">
                   {data.created_at_iso.replace("T", " ").slice(0, 19)}
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] text-[#94A3B8]">Nguồn biên dịch</dt>
+                <dt className="text-[11px] font-medium text-[#64748B]">Nguồn biên dịch</dt>
                 <dd
                   className="mt-0.5 truncate font-medium text-[#0F172A]"
                   title={data.compiler_engine_used || "preset-curated-ir"}
@@ -198,9 +198,9 @@ export default function PermalinkRunPage() {
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] text-[#94A3B8]">Dấu vân tay SHA-256</dt>
+                <dt className="text-[11px] font-medium text-[#64748B]">Dấu vân tay SHA-256</dt>
                 <dd
-                  className="mt-0.5 truncate font-mono text-[11px] text-[#0F172A]"
+                  className="mt-0.5 truncate font-mono text-[11px] font-medium text-[#0F172A]"
                   title={`#${data.promise_spec_hash} ↔ #${data.config_spec_hash}`}
                 >
                   #{data.promise_spec_hash} ↔ #{data.config_spec_hash}
@@ -208,9 +208,9 @@ export default function PermalinkRunPage() {
               </div>
             </dl>
 
-            <div className="grid grid-cols-1 divide-y divide-[#E6E8EC] md:grid-cols-2 md:divide-x md:divide-y-0">
+            <div className="grid grid-cols-1 divide-y divide-slate-200/80 md:grid-cols-2 md:divide-x md:divide-y-0">
               <div className="p-5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748B]">
                   Thể lệ đã kiểm chứng
                 </div>
                 <p className="mt-2 text-[13px] leading-relaxed text-[#0F172A]">
@@ -219,10 +219,10 @@ export default function PermalinkRunPage() {
                 </p>
               </div>
               <div className="p-5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748B]">
                   Cấu hình tại thời điểm kiểm chứng
                 </div>
-                <pre className="mt-2 max-h-36 overflow-auto rounded-lg border border-[#1E293B] bg-[#0F172A] p-3 font-mono text-[11px] text-slate-100">
+                <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-slate-800 bg-[#0F172A] p-3 font-mono text-[11px] leading-relaxed text-slate-100">
                   {JSON.stringify(
                     {
                       eligibility: data.config_spec.eligibility,

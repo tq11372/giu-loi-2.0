@@ -205,13 +205,13 @@ export function PolicyEditor3Color({
   return (
     <section className="surface-card flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#FAFBFC] px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-[13px] font-semibold text-[#0F172A]">
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#0F172A]">
             Thể lệ khuyến mãi
           </h2>
           <span
-            className={`max-w-[190px] truncate rounded-md border px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}
+            className={`max-w-[200px] truncate rounded-md border px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}
             title={badge.label}
           >
             {badge.label}
@@ -222,15 +222,15 @@ export function PolicyEditor3Color({
           type="button"
           onClick={onAnalyzeText}
           disabled={isAnalyzing || promiseText.trim().length < 5}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#0F172A] transition hover:border-slate-300 hover:bg-[#F8F9FB] disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#F5CFE4] bg-[#FDF2F8]/70 px-3 text-xs font-semibold text-[#A50064] shadow-[0_1px_2px_rgba(165,0,100,0.05)] transition hover:border-[#E5A6CB] hover:bg-[#FDF2F8] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Sparkles className="h-3.5 w-3.5 text-[#D82D8B]" />
+          <Sparkles className="h-3.5 w-3.5 text-[#A50064]" />
           {isAnalyzing ? "Đang đọc…" : "Đọc bằng AI"}
         </button>
       </div>
 
       {/* Editor Body */}
-      <div className="space-y-3 p-4 sm:px-5">
+      <div className="space-y-3.5 p-4 sm:px-5">
         <div>
           <textarea
             aria-label="Thể lệ khuyến mãi bằng tiếng Việt"
@@ -239,13 +239,13 @@ export function PolicyEditor3Color({
             onChange={(e) => onPromiseTextChange(e.target.value)}
             rows={3}
             placeholder="Dán hoặc nhập thể lệ khuyến mãi bằng tiếng Việt…"
-            className="w-full resize-y rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] transition focus:border-[#111827] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#111827]/10"
+            className="w-full resize-y rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B] transition focus:border-[#0F172A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A50064]/15"
           />
 
           {/* Quick AI Sample Chips */}
           {onSelectQuickSample && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[#94A3B8]">
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[#64748B]">
                 Thử nhanh:
               </span>
               {QUICK_AI_SAMPLES.map((sample) => (
@@ -253,7 +253,7 @@ export function PolicyEditor3Color({
                   key={sample.id}
                   type="button"
                   onClick={() => onSelectQuickSample(sample)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E6E8EC] bg-white px-2 py-1 text-[11px] font-medium text-[#475569] transition hover:border-[#D82D8B]/40 hover:bg-[#FDF2F8]/40 hover:text-[#0F172A]"
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-[#334155] shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition hover:border-[#A50064]/40 hover:bg-[#FDF2F8]/50 hover:text-[#A50064]"
                 >
                   {sample.label}
                 </button>
@@ -261,19 +261,19 @@ export function PolicyEditor3Color({
             </div>
           )}
 
-          <p id="policy-data-notice" className="mt-1.5 text-[11px] text-[#94A3B8]">
+          <p id="policy-data-notice" className="mt-2 text-[11px] text-[#64748B]">
             Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập (không nhập dữ liệu cá nhân).
           </p>
 
           {trimmedLen < 5 && (
-            <p className="mt-1.5 rounded-md border border-[#E6E8EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11px] text-[#475569]">
+            <p className="surface-inset mt-2 px-3 py-2 text-[11.5px] text-[#475569]">
               Nhập tối thiểu 5 ký tự thể lệ khuyến mãi (hoặc bấm một chip thử nhanh phía trên) để đọc và đối chiếu.
             </p>
           )}
 
           {badge.detail && (
-            <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-[11px] text-[#B45309]">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] text-[#92400E]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
               <span>
                 <strong>Nguyên nhân dự phòng:</strong> {badge.detail}
               </span>
@@ -281,8 +281,8 @@ export function PolicyEditor3Color({
           )}
 
           {!hasGroundedPayout && compilerEngine && (
-            <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-[11px] text-[#B45309]">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] text-[#92400E]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
               <span>
                 Chưa thấy cam kết hoàn/giảm cụ thể trong văn bản — hệ thống sẽ không suy diễn mặc định thành quyết định chặn phát hành.
               </span>
@@ -290,26 +290,26 @@ export function PolicyEditor3Color({
           )}
         </div>
 
-        {/* 3-Color Pastel Semantic Coverage Map */}
+        {/* 3-Color Legal-Annotation Semantic Coverage Map */}
         {clauseCoverage.length > 0 && (
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB]/70 p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="font-medium text-[#475569]">
+          <div className="surface-inset p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2 text-[11px]">
+              <span className="font-semibold text-[#334155]">
                 Mức độ phủ ngữ nghĩa
               </span>
               <div className="flex items-center gap-3 text-[#475569]">
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                  <span className="h-2 w-2 rounded-full bg-[#10B981]" />
                   Đã hiểu
                 </span>
                 {showAmbiguousLegend && (
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                    <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
                     Cần chốt
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" />
+                  <span className="h-2 w-2 rounded-full bg-[#F97316]" />
                   Ngoài cấu hình
                 </span>
               </div>
@@ -318,10 +318,10 @@ export function PolicyEditor3Color({
             <div className="leading-7">{renderHighlightedText()}</div>
 
             {activeClause && (
-              <div className="mt-2.5 rounded-lg border border-[#E6E8EC] bg-white p-2.5 text-xs">
+              <div className="animate-reveal mt-2.5 rounded-lg border border-slate-200/90 bg-white p-3 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 {activeClauseEffectiveTier !== "FORMALIZED" &&
                 activeClause.warning_note ? (
-                  <p className="font-medium text-[#B45309]">
+                  <p className="font-medium text-[#92400E]">
                     {activeClause.warning_note}
                   </p>
                 ) : (
@@ -339,7 +339,7 @@ export function PolicyEditor3Color({
                       {activeClause.clause_id} · {activeClauseEffectiveTier}
                     </div>
                     {activeClause.formal_summary && (
-                      <div className="text-[#047857]">
+                      <div className="text-[#065F46]">
                         {activeClause.formal_summary}
                       </div>
                     )}
@@ -357,8 +357,8 @@ export function PolicyEditor3Color({
         {/* Interactive Solver-Backed Ambiguity Cards */}
         {ambiguityQuestions.length > 0 && (
           <div className="space-y-2.5 pt-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
-              <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#92400E]">
+              <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
               <span>
                 Cần chốt {ambiguityQuestions.length} điều kiện mơ hồ để tính đúng tiền
               </span>
@@ -369,24 +369,24 @@ export function PolicyEditor3Color({
               return (
                 <div
                   key={q.ambiguity_id}
-                  className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3"
+                  className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/80 p-3.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-xs font-semibold leading-relaxed text-[#0F172A]">
                       {q.question_vi}
                     </p>
                     {currentChoice ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-medium text-[#047857]">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#065F46]">
                         <CheckCircle2 className="h-3 w-3" /> Đã chốt {currentChoice}
                       </span>
                     ) : (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
-                        <AlertTriangle className="h-3 w-3" /> Chưa chốt
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#92400E]">
+                        <AlertTriangle className="h-3 w-3 text-[#D97706]" /> Chưa chốt
                       </span>
                     )}
                   </div>
 
-                  <p className="mt-1.5 rounded-md border border-[#FDE68A]/70 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-[#475569]">
+                  <p className="mt-2 rounded-lg border border-[#FDE68A]/80 bg-white/90 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-[#334155]">
                     {q.concrete_scenario_vi}
                   </p>
 
@@ -400,10 +400,10 @@ export function PolicyEditor3Color({
                           type="button"
                           onClick={() => onSelectResolution(q.ambiguity_id, optKey)}
                           disabled={isResolving}
-                          className={`flex flex-col justify-between rounded-lg border p-2.5 text-left text-xs transition disabled:opacity-60 ${
+                          className={`flex flex-col justify-between rounded-lg border p-3 text-left text-xs transition disabled:opacity-60 ${
                             chosen
-                              ? "border-[#111827] bg-[#111827] text-white"
-                              : "border-[#E6E8EC] bg-white text-[#0F172A] hover:border-[#111827]/40"
+                              ? "border-[#0F172A] bg-[#0F172A] text-white shadow-[0_2px_6px_rgba(15,23,42,0.16)]"
+                              : "border-slate-200/90 bg-white text-[#0F172A] hover:border-[#0F172A]/40 hover:bg-[#F8FAFC]"
                           }`}
                         >
                           <span className="font-medium leading-snug">
@@ -412,8 +412,8 @@ export function PolicyEditor3Color({
                           </span>
                           {opt.payout_in_example_vnd != null && (
                             <span
-                              className={`mt-1.5 font-mono text-[11px] font-semibold tabular-nums ${
-                                chosen ? "text-emerald-300" : "text-[#047857]"
+                              className={`mt-2 inline-flex items-center font-mono text-[11.5px] font-semibold tabular-nums ${
+                                chosen ? "text-emerald-300" : "text-[#065F46]"
                               }`}
                             >
                               Ví dụ nhận {formatVnd(opt.payout_in_example_vnd)}

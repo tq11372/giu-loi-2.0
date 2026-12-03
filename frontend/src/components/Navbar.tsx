@@ -88,14 +88,14 @@ export function Navbar() {
   const isHealthy = health?.status === "ok" && !healthError;
 
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-[#E6E8EC] bg-white/85 backdrop-blur-md">
-      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-2 px-3 sm:px-6">
-        {/* Left: Minimal Brand Mark */}
+    <header className="sticky top-0 z-40 h-14 border-b border-slate-200/80 bg-white/88 backdrop-blur-md">
+      <div className="mx-auto flex h-full max-w-[1380px] items-center justify-between gap-2 px-3 sm:px-6">
+        {/* Left: Refined Brand Identity */}
         <Link
           href="/"
-          className="group flex shrink-0 items-center gap-2 focus:outline-none"
+          className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 focus:outline-none"
         >
-          <span className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-[#111827] text-white shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition group-hover:bg-[#1F2937]">
+          <span className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-[#0F172A] text-white shadow-[0_1px_2px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.14)] transition duration-150 group-hover:bg-[#1E293B]">
             <svg
               aria-hidden="true"
               viewBox="0 0 20 20"
@@ -108,18 +108,20 @@ export function Navbar() {
                 strokeWidth="1.8"
                 strokeLinecap="round"
               />
-              <circle cx="14.5" cy="13.5" r="2" fill="#D82D8B" />
+              <circle cx="14.5" cy="13.5" r="2.1" fill="#E11D8A" />
             </svg>
           </span>
-          <span className="text-[15px] font-semibold tracking-tight text-[#0F172A]">
-            Giữ Lời
-          </span>
-          <span className="hidden rounded-md border border-[#F5D0E6] bg-[#FDF2F8] px-1.5 py-0.5 text-[10px] font-semibold text-[#BE185D] sm:inline-block">
-            2.0
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-[#0F172A]">
+              Giữ Lời
+            </span>
+            <span className="hidden rounded-md border border-[#F5CFE4] bg-[#FDF2F8] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#A50064] sm:inline-block">
+              2.0
+            </span>
+          </div>
         </Link>
 
-        {/* Center: 3 Clean Tabs with Refined Active Indicator */}
+        {/* Center: Precision Segmented Navigation */}
         <nav
           aria-label="Điều hướng chính"
           className="flex h-full items-center gap-0.5 sm:gap-1"
@@ -132,7 +134,7 @@ export function Navbar() {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex h-full items-center gap-1.5 px-2.5 text-xs font-medium transition sm:px-3.5 sm:text-[13px] ${
+                className={`relative flex h-full items-center gap-1.5 px-2.5 text-xs font-medium transition duration-150 sm:px-3.5 sm:text-[13px] ${
                   active
                     ? "font-semibold text-[#0F172A]"
                     : "text-[#475569] hover:text-[#0F172A]"
@@ -141,20 +143,20 @@ export function Navbar() {
                 <Icon
                   aria-hidden="true"
                   className={`hidden h-3.5 w-3.5 shrink-0 md:block ${
-                    active ? "text-[#D82D8B]" : "text-[#94A3B8]"
+                    active ? "text-[#A50064]" : "text-[#64748B]"
                   }`}
                 />
                 <span className="sm:hidden">{item.label}</span>
                 <span className="hidden sm:inline">{item.desktopLabel}</span>
                 {active && (
-                  <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#D82D8B]" />
+                  <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#A50064]" />
                 )}
               </Link>
             );
           })}
         </nav>
 
-        {/* Right: Quiet System Status + Shortcut Hint */}
+        {/* Right: System Telemetry Pill + Keyboard Hint */}
         <div className="flex shrink-0 items-center gap-2">
           <div ref={popoverRef} className="relative">
             <button
@@ -162,19 +164,24 @@ export function Navbar() {
               onClick={() => setPopoverOpen((prev) => !prev)}
               aria-expanded={popoverOpen}
               aria-label="Trạng thái kết nối hệ thống"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-2.5 text-xs font-medium text-[#475569] transition hover:border-slate-300 hover:text-[#0F172A]"
+              className="inline-flex h-8 min-w-[34px] items-center justify-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 hover:bg-[#F8FAFC] hover:text-[#0F172A]"
             >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  healthError
-                    ? "bg-[#DC2626]"
-                    : isHealthy
-                      ? hasLiveAi
-                        ? "bg-[#10B981]"
-                        : "bg-[#F59E0B]"
-                      : "bg-slate-300"
-                }`}
-              />
+              <span className="relative flex h-2 w-2">
+                {isHealthy && hasLiveAi && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981]/50 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex h-2 w-2 rounded-full ${
+                    healthError
+                      ? "bg-[#DC2626]"
+                      : isHealthy
+                        ? hasLiveAi
+                          ? "bg-[#10B981]"
+                          : "bg-[#F59E0B]"
+                        : "bg-slate-300"
+                  }`}
+                />
+              </span>
               <span className="hidden md:inline">
                 {healthError
                   ? "Mất kết nối"
@@ -187,22 +194,22 @@ export function Navbar() {
             </button>
 
             {popoverOpen && (
-              <div className="absolute right-0 mt-2 w-72 rounded-xl border border-[#E6E8EC] bg-white p-3.5 text-xs shadow-lg">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <div className="animate-reveal absolute right-0 mt-2 w-72 rounded-xl border border-slate-200/90 bg-white p-3.5 text-xs shadow-popover">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                   <span className="font-semibold text-[#0F172A]">
                     Trạng thái máy chủ kiểm chứng
                   </span>
                   <span
-                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+                    className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${
                       isHealthy
-                        ? "bg-[#ECFDF5] text-[#047857]"
-                        : "bg-[#FEF2F2] text-[#B91C1C]"
+                        ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                        : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
                     }`}
                   >
                     {isHealthy ? "Hoạt động" : "Gián đoạn"}
                   </span>
                 </div>
-                <dl className="mt-2.5 space-y-1.5 text-[11px]">
+                <dl className="mt-2.5 space-y-2 text-[11.5px]">
                   <div className="flex items-center justify-between">
                     <dt className="text-[#475569]">Cơ sở dữ liệu</dt>
                     <dd className="font-medium text-[#0F172A]">
@@ -211,13 +218,19 @@ export function Navbar() {
                   </div>
                   <div className="flex items-center justify-between">
                     <dt className="text-[#475569]">Bộ giải đối chiếu</dt>
-                    <dd className="font-mono tabular-nums text-[#0F172A]">
+                    <dd className="font-mono text-[11px] font-medium tabular-nums text-[#0F172A]">
                       {health?.z3_ok ? `Z3 ${health.z3_version}` : "Lỗi"}
                     </dd>
                   </div>
-                  <div className="flex items-start justify-between gap-3 pt-1">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-[#475569]">Trạng thái chia sẻ</dt>
+                    <dd className="font-mono text-[11px] text-[#334155]">
+                      {health?.state_backend ?? "memory"}
+                    </dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-3 border-t border-slate-100 pt-2">
                     <dt className="shrink-0 text-[#475569]">Nguồn đọc thể lệ</dt>
-                    <dd className="text-right font-medium text-[#0F172A]">
+                    <dd className="text-right font-mono text-[11px] font-medium text-[#0F172A]">
                       {hasLiveAi
                         ? providers.slice(0, 2).join(", ")
                         : "Quy tắc tiếng Việt cục bộ"}
@@ -229,8 +242,8 @@ export function Navbar() {
           </div>
 
           <kbd
-            title="Phím tắt chạy kiểm tra nhanh"
-            className="hidden items-center gap-0.5 rounded-md border border-[#E6E8EC] bg-[#F8F9FB] px-2 py-1 font-mono text-[11px] text-[#94A3B8] xl:inline-flex"
+            title="Phím tắt chạy kiểm tra nhanh (Ctrl + Enter)"
+            className="hidden items-center gap-0.5 rounded-md border border-slate-200/90 bg-[#F8FAFC] px-2 py-1 font-mono text-[10.5px] font-medium text-[#64748B] shadow-[inset_0_-1px_0_rgba(15,23,42,0.06)] xl:inline-flex"
           >
             Ctrl ↵
           </kbd>

@@ -211,26 +211,39 @@ export function CompilerComparison({
   return (
     <section
       aria-live="polite"
-      className={`min-w-0 rounded-xl border p-4 text-xs ${
+      className={`animate-reveal min-w-0 rounded-xl border p-4 text-xs shadow-card sm:p-5 ${
         isFallback || !hasGroundedPayout
-          ? "border-[#FDE68A] bg-[#FFFBEB]"
-          : "border-[#E6E8EC] bg-white"
+          ? "border-[#FDE68A] border-l-4 border-l-[#D97706] bg-gradient-to-r from-[#FFFBEB]/75 via-white to-white"
+          : isProvider || isCache
+            ? "border-slate-200/90 border-l-4 border-l-[#A50064] bg-white"
+            : "border-slate-200/90 bg-white"
       }`}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="break-words text-[13px] font-semibold text-[#0F172A]">
-          {source}
-          <span className="font-normal tabular-nums text-[#475569]">
-            {providerTime}
-          </span>
-        </h3>
-        <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              isFallback || !hasGroundedPayout
+                ? "bg-[#D97706]"
+                : isProvider || isCache
+                  ? "bg-[#A50064]"
+                  : "bg-[#64748B]"
+            }`}
+          />
+          <h3 className="break-words text-[13px] font-semibold tracking-[-0.01em] text-[#0F172A]">
+            {source}
+            <span className="font-normal tabular-nums text-[#475569]">
+              {providerTime}
+            </span>
+          </h3>
+        </div>
+        <span className="rounded-md border border-slate-200/80 bg-[#F8FAFC] px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#475569]">
           {Math.round(elapsedMs).toLocaleString("vi-VN")} ms
         </span>
       </div>
 
       {isFallback && (
-        <p className="mt-1.5 leading-relaxed text-[#B45309]">
+        <p className="mt-2 leading-relaxed text-[#92400E]">
           {effectiveDegradedReason
             ? (DEGRADED_REASON_LABELS[effectiveDegradedReason] ??
               "AI chưa phản hồi — đang dùng bộ quy tắc dự phòng.")
@@ -238,12 +251,12 @@ export function CompilerComparison({
         </p>
       )}
       {isCache && (
-        <p className="mt-1 text-[#475569]">
+        <p className="mt-1.5 text-[#475569]">
           Sử dụng kết quả đã xác thực từ bộ đệm cùng văn bản thể lệ.
         </p>
       )}
       {!hasGroundedPayout && (
-        <p className="mt-2 rounded-lg border border-[#FDE68A] bg-white/90 px-3 py-2 font-medium leading-relaxed text-[#B45309]">
+        <p className="mt-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/80 px-3 py-2 font-medium leading-relaxed text-[#92400E]">
           Văn bản hiện chưa chứa cam kết chi trả (mức hoàn, tỷ lệ giảm hoặc bậc ưu đãi cụ thể). Hệ thống không coi giá trị mặc định kỹ thuật là cam kết và sẽ không tự chặn phát hành. Vui lòng bổ sung thể lệ trước khi đối chiếu.
         </p>
       )}
@@ -251,20 +264,20 @@ export function CompilerComparison({
       {spec.reward && !compact && hasGroundedPayout && (
         <dl
           aria-label="Điều kiện đọc được từ thể lệ"
-          className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
-            <dt className="text-[11px] text-[#94A3B8]">Ngưỡng đơn</dt>
-            <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+          <div className="surface-inset px-3 py-2.5">
+            <dt className="text-[11px] font-medium text-[#64748B]">Ngưỡng đơn</dt>
+            <dd className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
               {spec.promise_scope_max_amount_exclusive != null
                 ? `< ${formatVnd(spec.promise_scope_max_amount_exclusive)}`
                 : display(spec.eligibility?.min_amount, "min_amount")}
             </dd>
             {originTag(minGrounding)}
           </div>
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
-            <dt className="text-[11px] text-[#94A3B8]">Mức ưu đãi</dt>
-            <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+          <div className="surface-inset px-3 py-2.5">
+            <dt className="text-[11px] font-medium text-[#64748B]">Mức ưu đãi</dt>
+            <dd className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
               {spec.reward.reward_type === "PERCENTAGE"
                 ? display(spec.reward.rate_bps, "rate_bps")
                 : display(
@@ -276,16 +289,16 @@ export function CompilerComparison({
             </dd>
             {originTag(rewardGrounding)}
           </div>
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
-            <dt className="text-[11px] text-[#94A3B8]">Trần mỗi đơn</dt>
-            <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+          <div className="surface-inset px-3 py-2.5">
+            <dt className="text-[11px] font-medium text-[#64748B]">Trần mỗi đơn</dt>
+            <dd className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
               {display(spec.reward.per_tx_cap, "per_tx_cap")}
             </dd>
             {originTag(capGrounding)}
           </div>
-          <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
-            <dt className="text-[11px] text-[#94A3B8]">Số lượt / khách</dt>
-            <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+          <div className="surface-inset px-3 py-2.5">
+            <dt className="text-[11px] font-medium text-[#64748B]">Số lượt / khách</dt>
+            <dd className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
               {display(
                 spec.caps_and_lifecycle?.max_uses_campaign,
                 "max_uses_campaign",
@@ -297,15 +310,15 @@ export function CompilerComparison({
       )}
 
       {!compact && hasGroundedPayout && (
-        <div className="mt-2.5 space-y-1.5 text-[11px] text-[#475569]">
+        <div className="mt-2.5 space-y-1.5 text-[11.5px] text-[#475569]">
           {narrowedCategories && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1.5">
-              <span className="font-medium text-[#0F172A]">Danh mục áp dụng:</span>
-              <span className="font-semibold text-[#BE185D]">
+            <div className="surface-inset flex flex-wrap items-center gap-1.5 px-3 py-2">
+              <span className="font-semibold text-[#0F172A]">Danh mục áp dụng:</span>
+              <span className="rounded-md border border-[#F5CFE4] bg-[#FDF2F8] px-2 py-0.5 font-semibold text-[#A50064]">
                 {narrowedCategories.map((c) => CATEGORY_LABELS[c] ?? c).join(", ")}
               </span>
               {catGrounding?.source_excerpt && (
-                <span className="text-[#64748B]">
+                <span className="text-[#475569]">
                   · trích từ &ldquo;{catGrounding.source_excerpt.slice(0, 72)}
                   {catGrounding.source_excerpt.length > 72 ? "…" : ""}&rdquo;
                 </span>
@@ -313,46 +326,48 @@ export function CompilerComparison({
             </div>
           )}
           {rewardGrounding?.source_excerpt && (
-            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1.5">
-              <span className="font-medium text-[#0F172A]">Đoạn nguồn cam kết: </span>
-              <span>&ldquo;{rewardGrounding.source_excerpt}&rdquo;</span>
+            <div className="surface-inset px-3 py-2">
+              <span className="font-semibold text-[#0F172A]">Đoạn nguồn cam kết: </span>
+              <span className="italic text-[#334155]">
+                &ldquo;{rewardGrounding.source_excerpt}&rdquo;
+              </span>
             </div>
           )}
         </div>
       )}
 
       {(isProvider || isCache) && (
-        <div className="mt-3 border-t border-[#E6E8EC] pt-2.5">
+        <div className="mt-3.5 border-t border-slate-200/80 pt-3">
           {grammar ? (
             differences.length > 0 ? (
-              <div className="space-y-1.5">
-                <p className="font-medium text-[#475569]">
+              <div className="space-y-2">
+                <p className="font-semibold text-[#334155]">
                   Phát hiện {differences.length} điểm AI hiểu khác bộ quy tắc:
                 </p>
-                <div className="divide-y divide-[#E6E8EC] rounded-lg border border-[#E6E8EC] bg-[#F8F9FB]">
+                <div className="divide-y divide-slate-200/80 overflow-hidden rounded-lg border border-slate-200/90 bg-[#F8FAFC]">
                   {differences.map((d) => (
                     <div
                       key={d.key}
                       className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2"
                     >
-                      <span className="font-medium text-[#0F172A]">
+                      <span className="font-semibold text-[#0F172A]">
                         {names[d.key] ?? d.key}
                       </span>
-                      <span className="text-[11px] tabular-nums text-[#475569]">
-                        Quy tắc: <strong className="text-[#0F172A]">{d.before}</strong> · AI:{" "}
-                        <strong className="text-[#BE185D]">{d.after}</strong>
+                      <span className="text-[11.5px] tabular-nums text-[#475569]">
+                        Quy tắc: <strong className="text-[#334155]">{d.before}</strong> · AI:{" "}
+                        <strong className="text-[#A50064]">{d.after}</strong>
                       </span>
                     </div>
                   ))}
                 </div>
               </div>
             ) : (
-              <p className="text-[#047857]">
+              <p className="font-medium text-[#065F46]">
                 AI và bộ quy tắc thống nhất hoàn toàn các điều kiện cốt lõi.
               </p>
             )
           ) : (
-            <p className="text-[#94A3B8]">
+            <p className="text-[#64748B]">
               Chưa có bảng đối chiếu quy tắc cho lần đọc này.
             </p>
           )}

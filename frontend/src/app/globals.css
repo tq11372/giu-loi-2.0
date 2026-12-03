@@ -2,18 +2,131 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #f5f6f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f9fb;
+  --bg-inset: #f2f4f7;
+  --border-hairline: rgba(15, 23, 42, 0.085);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --brand-accent: #a50064;
+  --brand-accent-soft: #fdf2f8;
+}
+
 @layer base {
   html {
-    background-color: #f8f9fb;
-    color: #0f172a;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
-    background-color: #f8f9fb;
-    color: #0f172a;
+    background-color: var(--bg-canvas);
+    background-image: radial-gradient(
+      ellipse 80% 35% at 50% -10%,
+      rgba(165, 0, 100, 0.04),
+      transparent 70%
+    );
+    background-repeat: no-repeat;
+    color: var(--text-primary);
     overflow-x: hidden;
+  }
+
+  /* Suppress duplicate native picker arrow on custom-chevron selects */
+  select.gl-select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-image: none;
+  }
+
+  select.gl-select::picker-icon {
+    display: none;
+  }
+
+  /* Precision keyboard focus ring (WCAG 2.1 AA) */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid rgba(165, 0, 100, 0.45);
+    outline-offset: 1px;
+  }
+}
+
+@keyframes gl-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes gl-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer components {
+  .surface-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.75rem;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.04),
+      0 4px 12px -4px rgba(15, 23, 42, 0.04);
+  }
+
+  .surface-inset {
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.5rem;
+  }
+
+  .cmd-bar {
+    background-color: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0.75rem;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.03),
+      0 2px 8px -4px rgba(15, 23, 42, 0.04);
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.12)] transition duration-150 hover:bg-[#1E293B] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 text-xs font-medium text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition duration-150 hover:border-slate-300 hover:bg-[#F8FAFC] active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      #f1f5f9 25%,
+      #e8edf3 50%,
+      #f1f5f9 75%
+    );
+    background-size: 200% 100%;
+    animation: gl-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .animate-reveal {
+    animation: gl-fade-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 
@@ -21,9 +134,12 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
 
-  .surface-card {
-    @apply rounded-xl border border-[#E6E8EC] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)];
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
+  .animate-reveal {
+    animation: none !important;
   }
 }
 
@@ -34,7 +150,16 @@
     display: none !important;
   }
 
+  html,
   body {
     background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+  }
+
+  .surface-card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
   }
 }
