@@ -1,13 +1,15 @@
-"""Safe Git-Tracked Submission ZIP Builder (`backend/scripts/build_clean_submission_zip.py`).
+"""Safe Clean Submission ZIP Builder (`backend/scripts/build_clean_submission_zip.py`).
 
-Packages ONLY clean Git-tracked source/deliverable files (`git ls-files`, excluding
-internal agent state files like `AGENT_STATE.md` and any `.env` secret files) into
-`giu-loi-2.0-clean-submission.zip` and verifies ZERO leaked Google/OpenAI/private-key
-secret tokens exist inside the archive.
+Packages all tracked AND newly created non-ignored project files (`git ls-files --cached
+--others --exclude-standard -z`) so newly added source/test/benchmark/deliverable files are
+NEVER silently dropped, while strictly excluding secrets (`.env`), databases, caches,
+generated archives, and internal working notes/audit reports. Scans every packaged byte for
+leaked API keys / DB credentials / private keys before publishing the ZIP atomically.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import tempfile
@@ -30,37 +32,88 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[bytes]], ...] = (
     ("Private key block", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
 )
 
-_EXCLUDED_REL_PATHS = frozenset({"AGENT_STATE.md"})
+_EXCLUDED_REL_PATHS = frozenset(
+    {
+        "AGENT_STATE.md",
+        "PROMPT_CAI_TIEN_GIU_LOI_2_0.txt",
+        "giu-loi-2.0-clean-submission.zip",
+    }
+)
+
+_EXCLUDED_FILENAME_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^THAM_DINH_.*\.pdf$", re.IGNORECASE),
+    re.compile(r"^PROMPT_.*\.txt$", re.IGNORECASE),
+    re.compile(r".*\.(?:db|sqlite|sqlite3|db-wal|db-shm|zip|pyc|pyo)$", re.IGNORECASE),
+)
+
+_EXCLUDED_DIR_PARTS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".next",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+    }
+)
 
 
-def build_clean_zip() -> Path:
-    repo_root = Path(__file__).resolve().parents[2]
-    out_zip = repo_root / "giu-loi-2.0-clean-submission.zip"
+def _should_exclude(rel_path: str) -> bool:
+    norm = rel_path.replace("\\", "/")
+    if norm in _EXCLUDED_REL_PATHS:
+        return True
+    parts = Path(norm).parts
+    if any(part in _EXCLUDED_DIR_PARTS for part in parts):
+        return True
+    filename = parts[-1] if parts else norm
+    low_name = filename.lower()
+    if low_name == ".env" or (low_name.startswith(".env.") and low_name != ".env.example"):
+        return True
+    return any(pat.match(filename) for pat in _EXCLUDED_FILENAME_PATTERNS)
 
+
+def collect_clean_project_files(repo_root: Path) -> list[str]:
+    """Return sorted relative POSIX paths for tracked + new non-ignored clean project files."""
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "ls-files", "-z"],
+        ["git", "-C", str(repo_root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
         check=True,
         capture_output=True,
         text=True,
         encoding="utf-8",
     )
-    tracked_files = [name for name in proc.stdout.split("\0") if name]
-    if not tracked_files:
-        raise RuntimeError("No git-tracked files found.")
+    candidates = sorted({name.replace("\\", "/") for name in proc.stdout.split("\0") if name})
+    included: list[str] = []
+    for rel_path in candidates:
+        if _should_exclude(rel_path):
+            continue
+        if (repo_root / rel_path).is_file():
+            included.append(rel_path)
+    return included
+
+
+def build_clean_zip() -> tuple[Path, int, str]:
+    repo_root = Path(__file__).resolve().parents[2]
+    out_zip = repo_root / "giu-loi-2.0-clean-submission.zip"
+
+    clean_files = collect_clean_project_files(repo_root)
+    if not clean_files:
+        raise RuntimeError("No clean project files found.")
 
     # Publish only a fully scanned archive. A failed check keeps the prior ZIP intact.
     with tempfile.TemporaryDirectory(dir=repo_root) as staging:
         staged_zip = Path(staging) / out_zip.name
         with zipfile.ZipFile(staged_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            _write_sources(repo_root, tracked_files, zf)
+            _write_sources(repo_root, clean_files, zf)
+        sha256 = hashlib.sha256(staged_zip.read_bytes()).hexdigest()
         staged_zip.replace(out_zip)
-    return out_zip
+    return out_zip, len(clean_files), sha256
 
 
-def _write_sources(repo_root: Path, tracked_files: list[str], zf: zipfile.ZipFile) -> None:
-    for rel_path in tracked_files:
-        if rel_path in _EXCLUDED_REL_PATHS:
-            continue
+def _write_sources(repo_root: Path, rel_paths: list[str], zf: zipfile.ZipFile) -> None:
+    for rel_path in rel_paths:
         name = Path(rel_path).name.lower()
         if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
             raise RuntimeError(f"Refusing to package secret file: {rel_path}")
@@ -74,5 +127,5 @@ def _write_sources(repo_root: Path, tracked_files: list[str], zf: zipfile.ZipFil
 
 
 if __name__ == "__main__":
-    z = build_clean_zip()
-    print(f"Clean submission ZIP created (0 secrets, clean tracked files only) -> {z}")
+    z, count, digest = build_clean_zip()
+    print(f"Clean submission ZIP created ({count} files, 0 secrets, SHA-256={digest}) -> {z}")

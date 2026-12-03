@@ -153,7 +153,13 @@ def evaluate_external_blind_jsonl(
             result["compile_ms"] = round((perf_counter() - start) * 1000, 1)
             result["engine"] = engine
             result["provider_ms"] = request.provider_latency_ms
+            result["live_calls_made"] = request.live_calls_made
+            result["repair_retries"] = request.repair_retries
+            result["prompt_tokens"] = request.prompt_tokens
+            result["completion_tokens"] = request.completion_tokens
+            result["total_tokens"] = request.total_tokens
             result["compilation_degraded"] = compiled.compilation_degraded
+            result["compilation_degraded_reason"] = compiled.compilation_degraded_reason
             result["predicted"]["unmodeled"] = bool(compiled.unmodeled_clauses) or any(
                 c.tier == CoverageTier.UNMODELED for c in compiled.clause_coverage
             )
@@ -196,6 +202,25 @@ def evaluate_external_blind_jsonl(
             result["status"] = f"ERROR:{type(exc).__name__}"
         result["provider_failures"] = list(trial.failures)
         results.append(result)
+
+    verdict_counts: dict[str, int] = {}
+    engine_counts: dict[str, int] = {}
+    for r in results:
+        v = r.get("verdict")
+        if v:
+            verdict_counts[v] = verdict_counts.get(v, 0) + 1
+        eng = r.get("engine") or "unknown"
+        engine_counts[eng] = engine_counts.get(eng, 0) + 1
+    replayed_cases = [r for r in results if "witness_replays_mutation" in r]
+    replayed_true = sum(1 for r in replayed_cases if r["witness_replays_mutation"])
+    inconclusive_count = sum(
+        v
+        for k, v in verdict_counts.items()
+        if k not in ("COUNTEREXAMPLE_FOUND", "EQUIVALENT_WITHIN_K")
+    )
+    total_live_calls = sum(int(r.get("live_calls_made") or 0) for r in results)
+    total_tokens = sum(int(r.get("total_tokens") or 0) for r in results)
+
     return {
         "input_file": input_path.name,
         "source_sha256": runtime_hashes,
@@ -206,6 +231,18 @@ def evaluate_external_blind_jsonl(
         "configured_providers": [provider.provider_name for provider in providers],
         "requested_gemini_model": gemini_model,
         "max_horizon": 4,
+        "engine_breakdown": engine_counts,
+        "verdict_status_counts": verdict_counts,
+        "discrepancy_detected_count": verdict_counts.get("COUNTEREXAMPLE_FOUND", 0),
+        "witness_replays_mutation_count": replayed_true,
+        "witness_replays_mutation_denominator": len(replayed_cases),
+        "inconclusive_count": inconclusive_count,
+        "telemetry_totals": {
+            "live_calls_made": total_live_calls,
+            "prompt_tokens": sum(int(r.get("prompt_tokens") or 0) for r in results),
+            "completion_tokens": sum(int(r.get("completion_tokens") or 0) for r in results),
+            "total_tokens": total_tokens,
+        },
         "unmodeled_detection": score(results, "unmodeled"),
         "ambiguity_detection": score(results, "ambiguity"),
         "z3_bug_detection": score(results, "bug"),

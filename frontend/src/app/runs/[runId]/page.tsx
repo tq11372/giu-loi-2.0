@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   Copy,
   FileCheck2,
   Printer,
+  RefreshCw,
 } from "lucide-react";
 import type {
   CiGateResponse,
@@ -29,8 +31,10 @@ export default function PermalinkRunPage() {
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
+  const loadRun = useCallback(() => {
     if (!runId) return;
+    setErr(null);
+    setData(null);
     api
       .getRunById(runId)
       .then((res) => {
@@ -46,6 +50,10 @@ export default function PermalinkRunPage() {
         ),
       );
   }, [runId]);
+
+  useEffect(() => {
+    loadRun();
+  }, [loadRun]);
 
   const handleCopyUrl = () => {
     if (typeof window !== "undefined" && typeof navigator !== "undefined") {
@@ -97,9 +105,16 @@ export default function PermalinkRunPage() {
       {err && (
         <div
           role="alert"
-          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs font-medium text-[#B91C1C]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs font-medium text-[#B91C1C]"
         >
-          {err}
+          <span>{err}</span>
+          <button
+            type="button"
+            onClick={loadRun}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2]"
+          >
+            <RefreshCw className="h-3 w-3" /> Thử lại
+          </button>
         </div>
       )}
 
@@ -112,6 +127,30 @@ export default function PermalinkRunPage() {
 
       {data && (
         <>
+          {data.is_legacy_ungrounded_record && (
+            <div
+              role="status"
+              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-xs text-[#92400E]"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+                <div>
+                  <p className="font-semibold text-[#0F172A]">
+                    Bản ghi lưu cũ thiếu căn cứ trích xuất theo trường
+                  </p>
+                  <p className="mt-1 leading-relaxed">
+                    Biên bản này được tạo ở phiên bản trước khi hệ thống ghi dấu nguồn trích xuất cho từng giá trị tiền thưởng (field grounding) hoặc chứa văn bản không có cam kết chi trả rõ ràng. Nếu cần ra quyết định phát hành mới, vui lòng mở Studio và chạy kiểm tra lại.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/"
+                className="no-print inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#111827] px-3 text-xs font-semibold text-white hover:bg-[#1F2937]"
+              >
+                Chạy lại trong Studio
+              </Link>
+            </div>
+          )}
           {/* Clean Financial Audit Certificate Header */}
           <section className="surface-card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8EC] bg-[#F8F9FB] px-5 py-4">
@@ -134,27 +173,36 @@ export default function PermalinkRunPage() {
             </div>
 
             <dl className="grid grid-cols-2 gap-4 border-b border-[#E6E8EC] px-5 py-3.5 text-xs sm:grid-cols-4">
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[11px] text-[#94A3B8]">Chiến dịch</dt>
-                <dd className="mt-0.5 font-mono font-semibold text-[#0F172A]">
+                <dd
+                  className="mt-0.5 truncate font-mono font-semibold text-[#0F172A]"
+                  title={data.campaign_id}
+                >
                   {data.campaign_id}
                 </dd>
               </div>
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[11px] text-[#94A3B8]">Thời điểm tạo</dt>
-                <dd className="mt-0.5 font-mono tabular-nums text-[#0F172A]">
+                <dd className="mt-0.5 truncate font-mono tabular-nums text-[#0F172A]">
                   {data.created_at_iso.replace("T", " ").slice(0, 19)}
                 </dd>
               </div>
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[11px] text-[#94A3B8]">Nguồn biên dịch</dt>
-                <dd className="mt-0.5 font-medium text-[#0F172A]">
+                <dd
+                  className="mt-0.5 truncate font-medium text-[#0F172A]"
+                  title={data.compiler_engine_used || "preset-curated-ir"}
+                >
                   {data.compiler_engine_used || "preset-curated-ir"}
                 </dd>
               </div>
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[11px] text-[#94A3B8]">Dấu vân tay SHA-256</dt>
-                <dd className="mt-0.5 truncate font-mono text-[11px] text-[#0F172A]">
+                <dd
+                  className="mt-0.5 truncate font-mono text-[11px] text-[#0F172A]"
+                  title={`#${data.promise_spec_hash} ↔ #${data.config_spec_hash}`}
+                >
                   #{data.promise_spec_hash} ↔ #{data.config_spec_hash}
                 </dd>
               </div>

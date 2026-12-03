@@ -390,6 +390,60 @@
       "title": "EligibilityRule",
       "type": "object"
     },
+    "FieldGroundingItem": {
+      "additionalProperties": false,
+      "description": "Provenance record distinguishing extracted, user-confirmed, default, and unmodeled fields.",
+      "properties": {
+        "field_path": {
+          "description": "Đường dẫn trường trong CampaignSpec (ví dụ reward.fixed_amount, eligibility.min_amount).",
+          "title": "Field Path",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Nguồn gốc giá trị: EXTRACTED_FROM_TEXT / USER_CONFIRMED / TECHNICAL_DEFAULT / UNMODELED.",
+          "enum": [
+            "EXTRACTED_FROM_TEXT",
+            "USER_CONFIRMED",
+            "TECHNICAL_DEFAULT",
+            "UNMODELED"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "clause_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mã mệnh đề nguồn trong clause_coverage nếu trích từ văn bản.",
+          "title": "Clause Id"
+        },
+        "source_excerpt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Đoạn trích nguyên văn tiếng Việt làm căn cứ cho giá trị này.",
+          "title": "Source Excerpt"
+        }
+      },
+      "required": [
+        "field_path",
+        "origin"
+      ],
+      "title": "FieldGroundingItem",
+      "type": "object"
+    },
     "LinkedBankStatus": {
       "description": "Customer bank-account linkage state.",
       "enum": [
@@ -655,6 +709,27 @@
       "title": "Compilation Degraded",
       "type": "boolean"
     },
+    "compilation_degraded_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "NO_PROVIDER",
+            "INVALID_JSON",
+            "QUOTA_EXHAUSTED",
+            "PROVIDER_TIMEOUT",
+            "PROVIDER_UNAVAILABLE",
+            "SCHEMA_GUARD"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Nguyên nhân cụ thể khi phải chuyển sang quy tắc dự phòng (hết quota, JSON lỗi, timeout, thiếu provider).",
+      "title": "Compilation Degraded Reason"
+    },
     "campaign_id": {
       "default": "camp-default",
       "description": "Mã định danh chiến dịch.",
@@ -727,6 +802,29 @@
       },
       "title": "Unmodeled Clauses",
       "type": "array"
+    },
+    "field_grounding": {
+      "description": "Căn cứ nguồn gốc từng trường (trích từ văn bản / người dùng xác nhận / mặc định kỹ thuật / ngoài mô hình).",
+      "items": {
+        "$ref": "#/$defs/FieldGroundingItem"
+      },
+      "title": "Field Grounding",
+      "type": "array"
+    },
+    "promise_scope_max_amount_exclusive": {
+      "anyOf": [
+        {
+          "maximum": 100000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Giới hạn trên loại trừ khi thể lệ chỉ cam kết cho đơn dưới mức này (ví dụ 'Đơn dưới 100.000đ được hoàn 0đ').",
+      "title": "Promise Scope Max Amount Exclusive"
     }
   },
   "title": "CampaignSpec",

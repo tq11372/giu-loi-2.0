@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ChevronDown,
   FilePlus2,
+  RefreshCw,
   SlidersHorizontal,
   Zap,
 } from "lucide-react";
@@ -51,6 +52,10 @@ export default function OpsStudioPage() {
     "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER"
   >("PRESET_CURATED_IR");
   const [compilerEngine, setCompilerEngine] = useState<string>("");
+  const [compilerDegradedReason, setCompilerDegradedReason] = useState<
+    string | null
+  >(null);
+  const [hasGroundedPayout, setHasGroundedPayout] = useState<boolean>(true);
   const [clauseCoverage, setClauseCoverage] = useState<ClauseCoverageItem[]>(
     [],
   );
@@ -88,10 +93,28 @@ export default function OpsStudioPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const requestSeqRef = useRef<number>(0);
+  const ciReqSeqRef = useRef<number>(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const lastRetryActionRef = useRef<(() => void) | null>(null);
   const settingsRef = useRef<HTMLDivElement | null>(null);
+
+  const isAbortError = (err: unknown): boolean =>
+    err instanceof DOMException
+      ? err.name === "AbortError"
+      : err instanceof Error && err.name === "AbortError";
+
+  const nextAbortSignal = useCallback((): AbortSignal => {
+    activeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    return ctrl.signal;
+  }, []);
 
   const invalidate = useCallback(() => {
     ++requestSeqRef.current;
+    ++ciReqSeqRef.current;
+    activeAbortRef.current?.abort();
+    activeAbortRef.current = null;
     setIsAnalyzing(false);
     setIsResolving(false);
     setIsVerifying(false);
@@ -104,6 +127,7 @@ export default function OpsStudioPage() {
     config: CampaignSpec,
     id: string,
     seq: number,
+    signal?: AbortSignal,
   ) => {
     const started = performance.now();
     const body = {
@@ -112,17 +136,26 @@ export default function OpsStudioPage() {
       campaign_id: id,
       include_comparison: true,
     };
-    const parsed = await api.parseAndCheckAmbiguity(body);
+    const parsed = await api.parseAndCheckAmbiguity(body, signal);
     if (seq !== requestSeqRef.current) return null;
+    const degReason =
+      parsed.compiler_degraded_reason ??
+      parsed.compiled_promise_spec.compilation_degraded_reason ??
+      null;
+    const grounded = parsed.has_grounded_payout ?? true;
     setMeasurement({
       spec: parsed.compiled_promise_spec,
       elapsedMs: performance.now() - started,
       providerMs: parsed.provider_latency_ms,
       engine: parsed.compiler_engine,
       grammar: parsed.comparison,
+      degradedReason: degReason,
+      hasGroundedPayout: grounded,
     });
     setCompiledPromiseSpec(parsed.compiled_promise_spec);
     setCompilerEngine(parsed.compiler_engine);
+    setCompilerDegradedReason(degReason);
+    setHasGroundedPayout(grounded);
     setClauseCoverage(parsed.clause_coverage);
     setAmbiguityQuestions(parsed.ambiguity_questions);
     setSelectedResolutions({});
@@ -130,11 +163,12 @@ export default function OpsStudioPage() {
   };
 
   const loadRegression = useCallback(
-    async (cid: string, seq = requestSeqRef.current) => {
+    async (cid: string, seq = requestSeqRef.current, signal?: AbortSignal) => {
       try {
-        const suite = await api.getRegressionSuite(cid);
+        const suite = await api.getRegressionSuite(cid, signal);
         if (seq === requestSeqRef.current) setRegressionSuite(suite);
-      } catch {
+      } catch (err) {
+        if (isAbortError(err)) return;
         if (seq === requestSeqRef.current) setRegressionSuite(null);
       }
     },
@@ -144,12 +178,17 @@ export default function OpsStudioPage() {
   const loadPresetScenario = useCallback(
     async (sc: GoldenSeedScenario) => {
       const seq = ++requestSeqRef.current;
+      ++ciReqSeqRef.current;
+      const signal = nextAbortSignal();
+      lastRetryActionRef.current = () => void loadPresetScenario(sc);
       setErrorMsg(null);
       setCiGateResult(null);
       setHasUnsavedEdits(false);
       setVerifyResult(null);
       setRegressionSuite(null);
       setMeasurement(null);
+      setCompilerDegradedReason(null);
+      setHasGroundedPayout(true);
       setBypassAmbiguityWarning(false);
       setIsResolving(false);
       setActiveScenarioId(sc.scenario_id);
@@ -166,25 +205,33 @@ export default function OpsStudioPage() {
       setIsVerifying(true);
       try {
         const [parsed, ver] = await Promise.all([
-          api.parseAndCheckAmbiguity({
-            promise_text_vi: sc.promise_text_vi,
-            config_spec: sc.config_spec,
-            campaign_id: cid,
-            prefer_llm: false,
-          }),
-          api.verifyEquivalence({
-            promise_spec: sc.promise_spec,
-            config_spec: sc.config_spec,
-            campaign_id: cid,
-            max_horizon: maxHorizon,
-            allow_interleaved_refunds: allowInterleavedRefunds,
-            prefer_llm: false,
-            input_source_mode: "PRESET_CURATED_IR",
-          }),
+          api.parseAndCheckAmbiguity(
+            {
+              promise_text_vi: sc.promise_text_vi,
+              config_spec: sc.config_spec,
+              campaign_id: cid,
+              prefer_llm: false,
+            },
+            signal,
+          ),
+          api.verifyEquivalence(
+            {
+              promise_spec: sc.promise_spec,
+              config_spec: sc.config_spec,
+              campaign_id: cid,
+              max_horizon: maxHorizon,
+              allow_interleaved_refunds: allowInterleavedRefunds,
+              prefer_llm: false,
+              input_source_mode: "PRESET_CURATED_IR",
+            },
+            signal,
+          ),
         ]);
         if (seq !== requestSeqRef.current) return;
         setCompiledPromiseSpec(sc.promise_spec);
         setCompilerEngine("preset-curated-ir");
+        setCompilerDegradedReason(null);
+        setHasGroundedPayout(ver.has_grounded_payout ?? true);
         setClauseCoverage(
           parsed.clause_coverage.map((cl) =>
             cl.tier === "AMBIGUOUS"
@@ -194,9 +241,9 @@ export default function OpsStudioPage() {
         );
         setAmbiguityQuestions([]);
         setVerifyResult(ver);
-        await loadRegression(cid, seq);
+        await loadRegression(cid, seq, signal);
       } catch (err) {
-        if (seq !== requestSeqRef.current) return;
+        if (isAbortError(err) || seq !== requestSeqRef.current) return;
         setErrorMsg(
           err instanceof Error
             ? err.message
@@ -209,11 +256,14 @@ export default function OpsStudioPage() {
         }
       }
     },
-    [allowInterleavedRefunds, loadRegression, maxHorizon],
+    [allowInterleavedRefunds, loadRegression, maxHorizon, nextAbortSignal],
   );
 
-  useEffect(() => {
+  const loadInitialScenarios = useCallback(() => {
     const seq = requestSeqRef.current;
+    setLoadingPresets(true);
+    setErrorMsg(null);
+    lastRetryActionRef.current = () => loadInitialScenarios();
     api
       .listScenarios()
       .then((list) => {
@@ -225,6 +275,7 @@ export default function OpsStudioPage() {
         }
       })
       .catch((err) => {
+        if (isAbortError(err)) return;
         setErrorMsg(
           err instanceof Error
             ? err.message
@@ -235,14 +286,26 @@ export default function OpsStudioPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    loadInitialScenarios();
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, [loadInitialScenarios]);
+
   const handleAnalyzeText = async (text = promiseText) => {
     const seq = ++requestSeqRef.current;
+    ++ciReqSeqRef.current;
+    const signal = nextAbortSignal();
+    lastRetryActionRef.current = () => void handleAnalyzeText(text);
     setErrorMsg(null);
     setCiGateResult(null);
     setVerifyResult(null);
     setMeasurement(null);
     setCompiledPromiseSpec(null);
     setCompilerEngine("");
+    setCompilerDegradedReason(null);
+    setHasGroundedPayout(true);
     setHasUnsavedEdits(false);
     setBypassAmbiguityWarning(false);
     setInputSourceMode("LIVE_TEXT_COMPILER");
@@ -250,9 +313,9 @@ export default function OpsStudioPage() {
     setIsVerifying(false);
     setIsAnalyzing(true);
     try {
-      await readLiveText(text, configSpec, campaignId, seq);
+      await readLiveText(text, configSpec, campaignId, seq, signal);
     } catch (err) {
-      if (seq !== requestSeqRef.current) return;
+      if (isAbortError(err) || seq !== requestSeqRef.current) return;
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi phân tích văn bản thể lệ.",
       );
@@ -269,17 +332,24 @@ export default function OpsStudioPage() {
   ) => {
     if (!compiledPromiseSpec || isResolving) return;
     const seq = ++requestSeqRef.current;
+    ++ciReqSeqRef.current;
+    const signal = nextAbortSignal();
     const nextRes = { ...selectedResolutions, [ambiguityId]: choice };
+    lastRetryActionRef.current = () =>
+      void handleSelectResolution(ambiguityId, choice);
     setCiGateResult(null);
     setVerifyResult(null);
     setIsResolving(true);
 
     try {
-      const res = await api.resolveAmbiguity({
-        base_promise_spec: compiledPromiseSpec,
-        ambiguity_questions: ambiguityQuestions,
-        resolutions: nextRes,
-      });
+      const res = await api.resolveAmbiguity(
+        {
+          base_promise_spec: compiledPromiseSpec,
+          ambiguity_questions: ambiguityQuestions,
+          resolutions: nextRes,
+        },
+        signal,
+      );
       if (seq !== requestSeqRef.current) return;
       setSelectedResolutions(nextRes);
       setCompiledPromiseSpec(res.resolved_promise_spec);
@@ -287,7 +357,7 @@ export default function OpsStudioPage() {
         setClauseCoverage(res.resolved_promise_spec.clause_coverage);
       }
     } catch (err) {
-      if (seq !== requestSeqRef.current) return;
+      if (isAbortError(err) || seq !== requestSeqRef.current) return;
       setErrorMsg(
         err instanceof Error ? err.message : "Lỗi cập nhật lựa chọn làm rõ.",
       );
@@ -316,6 +386,15 @@ export default function OpsStudioPage() {
     ) => {
       if (isResolving) return;
       const seq = ++requestSeqRef.current;
+      ++ciReqSeqRef.current;
+      const signal = nextAbortSignal();
+      lastRetryActionRef.current = () =>
+        void handleRunVerification(
+          overridePromise,
+          overrideConfig,
+          overrideText,
+          overrideMode,
+        );
       setErrorMsg(null);
       setCiGateResult(null);
       setVerifyResult(null);
@@ -338,6 +417,7 @@ export default function OpsStudioPage() {
             activeCfg,
             campaignId,
             seq,
+            signal,
           );
           if (!parsed) return;
           pSpec = parsed.compiled_promise_spec;
@@ -347,21 +427,30 @@ export default function OpsStudioPage() {
           }
         }
 
-        const ver = await api.verifyEquivalence({
-          promise_spec: pSpec ?? undefined,
-          promise_text_vi:
-            activeMode === "LIVE_TEXT_COMPILER" ? activeText : undefined,
-          config_spec: activeCfg,
-          campaign_id: campaignId,
-          max_horizon: maxHorizon,
-          allow_interleaved_refunds: allowInterleavedRefunds,
-          input_source_mode: activeMode,
-        });
+        const ver = await api.verifyEquivalence(
+          {
+            promise_spec: pSpec ?? undefined,
+            promise_text_vi:
+              activeMode === "LIVE_TEXT_COMPILER" ? activeText : undefined,
+            config_spec: activeCfg,
+            campaign_id: campaignId,
+            max_horizon: maxHorizon,
+            allow_interleaved_refunds: allowInterleavedRefunds,
+            input_source_mode: activeMode,
+          },
+          signal,
+        );
         if (seq !== requestSeqRef.current) return;
         setVerifyResult(ver);
-        await loadRegression(campaignId, seq);
+        setCompilerDegradedReason(
+          ver.compiler_degraded_reason ??
+            ver.promise_spec.compilation_degraded_reason ??
+            null,
+        );
+        setHasGroundedPayout(ver.has_grounded_payout ?? true);
+        await loadRegression(campaignId, seq, signal);
       } catch (err) {
-        if (seq !== requestSeqRef.current) return;
+        if (isAbortError(err) || seq !== requestSeqRef.current) return;
         setErrorMsg(
           err instanceof Error
             ? err.message
@@ -383,6 +472,7 @@ export default function OpsStudioPage() {
       isResolving,
       loadRegression,
       maxHorizon,
+      nextAbortSignal,
       promiseText,
     ],
   );
@@ -423,6 +513,8 @@ export default function OpsStudioPage() {
     setInputSourceMode("LIVE_TEXT_COMPILER");
     setCompiledPromiseSpec(null);
     setCompilerEngine("");
+    setCompilerDegradedReason(null);
+    setHasGroundedPayout(true);
     setMeasurement(null);
     setClauseCoverage([]);
     setAmbiguityQuestions([]);
@@ -441,11 +533,13 @@ export default function OpsStudioPage() {
       return;
     }
     const seq = requestSeqRef.current;
+    const signal = nextAbortSignal();
+    lastRetryActionRef.current = () => openCustomText(sample, true);
     setIsAnalyzing(true);
     setMobilePane("RESULTS");
-    void readLiveText(sample, cfg, "camp-custom", seq)
+    void readLiveText(sample, cfg, "camp-custom", seq, signal)
       .catch((err: unknown) => {
-        if (seq === requestSeqRef.current)
+        if (!isAbortError(err) && seq === requestSeqRef.current)
           setErrorMsg(
             err instanceof Error ? err.message : "Không thể đọc thể lệ.",
           );
@@ -465,6 +559,13 @@ export default function OpsStudioPage() {
     if (hasUnsavedEdits) return "Đã thay đổi";
     if (unresolvedCount > 0) return `${unresolvedCount} cần chốt`;
     if (!verifyResult) return "Chờ kiểm tra";
+    if (
+      verifyResult.verification.verdict_status ===
+        "INSUFFICIENT_POLICY_COMMITMENT" ||
+      verifyResult.has_grounded_payout === false
+    ) {
+      return "Thiếu cam kết";
+    }
     const w =
       verifyResult.verification.broken_promise_witness ??
       verifyResult.verification.promo_exploit_witness;
@@ -653,14 +754,29 @@ export default function OpsStudioPage() {
         </div>
       </div>
 
-      {/* Global Error Alert */}
+      {/* Global Error Alert with Retry */}
       {errorMsg && (
         <div
           role="alert"
-          className="mb-3 flex items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#B91C1C]"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#B91C1C]"
         >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{errorMsg}</span>
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          {lastRetryActionRef.current && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                lastRetryActionRef.current?.();
+              }}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#FECACA] bg-white px-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEF2F2]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Thử lại
+            </button>
+          )}
         </div>
       )}
 
@@ -678,6 +794,8 @@ export default function OpsStudioPage() {
               invalidate();
               setMeasurement(null);
               setCompilerEngine("");
+              setCompilerDegradedReason(null);
+              setHasGroundedPayout(true);
               setPromiseText(txt);
               setInputSourceMode("LIVE_TEXT_COMPILER");
               setCompiledPromiseSpec(null);
@@ -698,6 +816,8 @@ export default function OpsStudioPage() {
                 ? "preset-curated-ir"
                 : compilerEngine
             }
+            degradedReason={compilerDegradedReason}
+            hasGroundedPayout={hasGroundedPayout}
             onSelectQuickSample={handleQuickSample}
           />
 
@@ -759,6 +879,7 @@ export default function OpsStudioPage() {
           {verifyResult && !hasUnsavedEdits ? (
             <VerificationResultsPanel
               result={verifyResult}
+              promiseTextFallback={promiseText}
               measurement={measurement}
               onApplyConfigPatch={(patchedCfg) => {
                 setConfigSpec(patchedCfg);
@@ -821,6 +942,10 @@ export default function OpsStudioPage() {
                 reviewerId?: string,
               ) => {
                 const seq = requestSeqRef.current;
+                const ciSeq = ++ciReqSeqRef.current;
+                lastRetryActionRef.current = () => {
+                  setErrorMsg(null);
+                };
                 try {
                   const nfcText = promiseText.normalize("NFC");
                   const specMatchesLiveText =
@@ -843,13 +968,24 @@ export default function OpsStudioPage() {
                     acknowledged_unmodeled_clauses: ackUnmodeled,
                     reviewer_id: reviewerId?.trim() || undefined,
                   });
-                  if (seq === requestSeqRef.current) setCiGateResult(gate);
+                  if (
+                    seq === requestSeqRef.current &&
+                    ciSeq === ciReqSeqRef.current
+                  ) {
+                    setCiGateResult(gate);
+                  }
                 } catch (err) {
-                  setErrorMsg(
-                    err instanceof Error
-                      ? err.message
-                      : "Lỗi chấm cổng phát hành CI.",
-                  );
+                  if (isAbortError(err)) return;
+                  if (
+                    seq === requestSeqRef.current &&
+                    ciSeq === ciReqSeqRef.current
+                  ) {
+                    setErrorMsg(
+                      err instanceof Error
+                        ? err.message
+                        : "Lỗi chấm cổng phát hành CI.",
+                    );
+                  }
                 }
               }}
               ciGateResult={ciGateResult}
@@ -860,6 +996,7 @@ export default function OpsStudioPage() {
               loadingStage={loadingStage}
               hasUnsavedEdits={hasUnsavedEdits}
               unresolvedCount={unresolvedCount}
+              isInputEmpty={promiseText.trim().length < 5}
               onRunVerification={() => void handleRunVerification()}
               onTryAiSample={() => openCustomText(SAMPLE_AI_TEXT, true)}
               canRun={canRunVerification}

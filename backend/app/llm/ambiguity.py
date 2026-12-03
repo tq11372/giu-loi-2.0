@@ -21,6 +21,7 @@ from app.llm.compiler import (
     FIXED_REWARD_TOTAL_CAP_CONTRADICTION_WARNING,
     conflicting_fixed_reward_and_cap,
     conflicting_reward_caps,
+    has_grounded_payout_commitment,
 )
 from app.llm.segmenter import conflicting_customer_clause, segment_vietnamese_clauses
 from app.schema.promo_ir import (
@@ -29,6 +30,7 @@ from app.schema.promo_ir import (
     ClawbackPolicy,
     CounterexampleWitness,
     CoverageTier,
+    FieldGroundingItem,
     MonetaryCapBehavior,
     OrderSequenceMode,
     RewardType,
@@ -105,6 +107,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     if not text.strip():
         return []
     lower = text.lower()
+    grounded_payout = has_grounded_payout_commitment(base_spec)
 
     candidates: list[tuple[str, str, str, CampaignSpec, str, CampaignSpec, str]] = []
     conflict = conflicting_customer_clause(text)
@@ -167,6 +170,9 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             )
         )
 
+    # Semantic payout-difference ambiguities apply only when the text states a grounded payout commitment
+    candidates_payout_allowed = grounded_payout
+
     # Pattern 1: "đơn đầu tiên từ/đạt X" without explicit failure-burn clarification
     has_first_order_phrase = bool(re.search(r"(?:đơn|giao\s+dịch)\s+(?:hàng\s+)?đầu\s+tiên", lower))
     explicit_first_disambig = bool(
@@ -177,7 +183,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
         )
     )
     if (
-        has_first_order_phrase
+        candidates_payout_allowed
+        and has_first_order_phrase
         and not explicit_first_disambig
         and base_spec.eligibility.min_amount > 0
     ):
@@ -199,7 +206,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
 
     # Pattern 2: "đơn đầu tiên" for new user without specifying "thanh toán thành công"
     if (
-        has_first_order_phrase
+        candidates_payout_allowed
+        and has_first_order_phrase
         and "thanh toán thành công" not in lower
         and "kể cả hủy" not in lower
         and base_spec.eligibility.require_new_user
@@ -223,13 +231,14 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     # Pattern 3: Threshold basis (`GROSS` vs `NET_EXCL_SHIPPING`) when silent on discounts
     explicit_basis = bool(
         re.search(
-            r"thực\s+trả|sau\s+(?:khi\s+trừ\s+)?giảm\s+giá|trước\s+khi\s+trừ"
+            r"thực\s+trả|sau\s+(?:khi\s+trừ\s+)?(?:giảm\s+giá|mã(?:\s+(?:giảm|ưu\s+đãi|của\s+\S+))?|khuyến\s+mãi|ưu\s+đãi|voucher|chiết\s+khấu)"
+            r"|sau\s+khi\s+trừ\b|trước\s+khi\s+trừ"
             r"|tổng\s+giá\s+trị\s+sản\s+phẩm|tạm\s+tính"
             r"|bao\s+gồm\s+(?:cả\s+)?phí\s+(?:giao\s+hàng|ship|vận\s+chuyển)",
             lower,
         )
     )
-    if base_spec.eligibility.min_amount > 0 and not explicit_basis:
+    if candidates_payout_allowed and base_spec.eligibility.min_amount > 0 and not explicit_basis:
         spec_net = base_spec.model_copy(deep=True)
         spec_net.eligibility.threshold_basis = AmountBasis.NET_EXCL_SHIPPING
         spec_gross = base_spec.model_copy(deep=True)
@@ -254,7 +263,7 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     explicit_time_ref = bool(
         re.search(r"thời\s+điểm\s+(?:thanh\s+toán|tạo\s+đơn|đặt\s+đơn)", lower)
     )
-    if has_daily_window and not explicit_time_ref:
+    if candidates_payout_allowed and has_daily_window and not explicit_time_ref:
         spec_paid_t = base_spec.model_copy(deep=True)
         spec_paid_t.eligibility.time_reference_mode = TimeReferenceMode.PAID_TIME
         spec_created_t = base_spec.model_copy(deep=True)
@@ -273,7 +282,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
 
     # Pattern 5: End day mentioned without "hết ngày" or "23:59" or "00:00"
     if (
-        re.search(r"đến\s+ngày\s+(?:thứ\s+)?\d+", lower)
+        candidates_payout_allowed
+        and re.search(r"đến\s+ngày\s+(?:thứ\s+)?\d+", lower)
         and "hết" not in lower
         and "23:59" not in lower
         and "00:00" not in lower
@@ -303,7 +313,12 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
             lower,
         )
     )
-    if mentions_refund_vaguely and not explicit_refund_rule and base_spec.eligibility.min_amount > 0:
+    if (
+        candidates_payout_allowed
+        and mentions_refund_vaguely
+        and not explicit_refund_rule
+        and base_spec.eligibility.min_amount > 0
+    ):
         spec_recomp = base_spec.model_copy(deep=True)
         spec_recomp.caps_and_lifecycle.clawback_policy = ClawbackPolicy.RECOMPUTE_ON_REMAINING
         spec_full_cb = base_spec.model_copy(deep=True)
@@ -322,7 +337,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
 
     # Pattern 7: Cumulative user cap without specifying CLIP vs REJECT
     if (
-        base_spec.caps_and_lifecycle.max_total_reward_per_user is not None
+        candidates_payout_allowed
+        and base_spec.caps_and_lifecycle.max_total_reward_per_user is not None
         and "phần hạn mức còn dư" not in lower
         and "vượt hạn mức" not in lower
     ):
@@ -345,7 +361,8 @@ def detect_ambiguities(base_spec: CampaignSpec) -> list[AmbiguityQuestion]:
     # Pattern 8: Any percentage reward (<100%) without explicit rounding specification
     # Even integer rates like 5% or 15% produce .5 VND fractional remainders on real VND prices!
     if (
-        base_spec.reward.reward_type.value == "PERCENTAGE"
+        candidates_payout_allowed
+        and base_spec.reward.reward_type.value == "PERCENTAGE"
         and "làm tròn" not in lower
         and base_spec.reward.rate_bps > 0
         and (base_spec.reward.rate_bps % 10_000 != 0)
@@ -467,18 +484,31 @@ def apply_ambiguity_resolutions(
         if q.clause_id:
             resolved_clause_ids.add(q.clause_id)
 
+    def _mark_user_confirmed(path: str, note: str) -> None:
+        updated.field_grounding = [
+            g for g in updated.field_grounding if g.field_path != path
+        ] + [
+            FieldGroundingItem(
+                field_path=path,
+                origin="USER_CONFIRMED",
+                source_excerpt=note,
+            )
+        ]
+
     # Reconcile `AMB_FIRST_ORDER_SCOPE` and `AMB_CANCELLED_FIRST_ORDER` cleanly without overwrite!
     # If Q1 chose `FIRST_QUALIFYING` ("B") and Q2 chose "A" (cancelled order does NOT burn),
     # `FIRST_QUALIFYING` ALREADY ignores cancelled orders, so preserve `FIRST_QUALIFYING`.
     if "AMB_FIRST_ORDER_SCOPE" in resolved_by_code:
         _, sp_scope = resolved_by_code["AMB_FIRST_ORDER_SCOPE"]
         updated.eligibility.order_sequence_mode = sp_scope.eligibility.order_sequence_mode
+        _mark_user_confirmed("eligibility.order_sequence_mode", "Người duyệt đã chốt cách xét đơn đầu tiên.")
     if "AMB_CANCELLED_FIRST_ORDER" in resolved_by_code:
         c_choice, sp_cancel = resolved_by_code["AMB_CANCELLED_FIRST_ORDER"]
         if c_choice == "B":
             updated.eligibility.order_sequence_mode = OrderSequenceMode.FIRST_ATTEMPTED_TX
         elif "AMB_FIRST_ORDER_SCOPE" not in resolved_by_code:
             updated.eligibility.order_sequence_mode = sp_cancel.eligibility.order_sequence_mode
+        _mark_user_confirmed("eligibility.order_sequence_mode", "Người duyệt đã chốt quy tắc đơn hủy đầu tiên.")
 
     for code, (choice, chosen_spec) in resolved_by_code.items():
         if code == "CONFLICT_USER_ELIGIBILITY":
@@ -486,9 +516,11 @@ def apply_ambiguity_resolutions(
             updated.source_conflict_resolutions["CONFLICT_USER_ELIGIBILITY"] = (
                 "A" if choice == "A" else "B"
             )
+            _mark_user_confirmed("eligibility.require_new_user", "Người duyệt đã chốt đối tượng khách hàng.")
         elif code == "CONFLICT_REWARD_CAP":
             updated.reward.per_tx_cap = chosen_spec.reward.per_tx_cap
             updated.source_conflict_resolutions["CONFLICT_REWARD_CAP"] = "A" if choice == "A" else "B"
+            _mark_user_confirmed("reward.per_tx_cap", "Người duyệt đã chốt mức trần hoàn/giảm mỗi đơn.")
             _, source_clauses = segment_vietnamese_clauses(updated.source_text or "")
             resolved_clause_ids.update(
                 clause.clause_id for clause in conflicting_reward_caps(source_clauses).values()
@@ -499,6 +531,8 @@ def apply_ambiguity_resolutions(
             updated.source_conflict_resolutions["CONFLICT_FIXED_REWARD_CAP"] = (
                 "A" if choice == "A" else "B"
             )
+            _mark_user_confirmed("reward.fixed_amount", "Người duyệt đã chốt mức thưởng cố định so với trần.")
+            _mark_user_confirmed("reward.per_tx_cap", "Người duyệt đã chốt trần thưởng mỗi đơn.")
             for idx, cl in enumerate(updated.clause_coverage):
                 if cl.tier == CoverageTier.UNMODELED and cl.warning_note in (
                     FIXED_REWARD_CAP_CONTRADICTION_WARNING,
@@ -516,20 +550,26 @@ def apply_ambiguity_resolutions(
                     ]
         elif code == "AMB_THRESHOLD_BASIS_DISCOUNT":
             updated.eligibility.threshold_basis = chosen_spec.eligibility.threshold_basis
+            _mark_user_confirmed("eligibility.threshold_basis", "Người duyệt đã chốt cơ sở tính ngưỡng.")
         elif code == "AMB_TIME_REFERENCE_FLASH_SALE":
             updated.eligibility.time_reference_mode = chosen_spec.eligibility.time_reference_mode
+            _mark_user_confirmed("eligibility.time_reference_mode", "Người duyệt đã chốt mốc thời gian.")
         elif code == "AMB_END_DATE_INCLUSIVITY":
             updated.eligibility.end_day_inclusive = chosen_spec.eligibility.end_day_inclusive
+            _mark_user_confirmed("eligibility.end_day_inclusive", "Người duyệt đã chốt biên ngày kết thúc.")
         elif code == "AMB_REFUND_CLAWBACK":
             updated.caps_and_lifecycle.clawback_policy = (
                 chosen_spec.caps_and_lifecycle.clawback_policy
             )
+            _mark_user_confirmed("caps_and_lifecycle.clawback_policy", "Người duyệt đã chốt chính sách thu hồi.")
         elif code == "AMB_MONETARY_CAP_BEHAVIOR":
             updated.caps_and_lifecycle.monetary_cap_behavior = (
                 chosen_spec.caps_and_lifecycle.monetary_cap_behavior
             )
+            _mark_user_confirmed("caps_and_lifecycle.monetary_cap_behavior", "Người duyệt đã chốt xử lý vượt trần tổng.")
         elif code == "AMB_PERCENTAGE_ROUNDING":
             updated.reward.rounding_mode = chosen_spec.reward.rounding_mode
+            _mark_user_confirmed("reward.rounding_mode", "Người duyệt đã chốt quy tắc làm tròn VNĐ.")
 
     for i, cl in enumerate(updated.clause_coverage):
         if (

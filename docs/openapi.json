@@ -1180,6 +1180,26 @@
             "description": "Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
             "default": false
           },
+          "compilation_degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "INVALID_JSON",
+                  "QUOTA_EXHAUSTED",
+                  "PROVIDER_TIMEOUT",
+                  "PROVIDER_UNAVAILABLE",
+                  "SCHEMA_GUARD"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compilation Degraded Reason",
+            "description": "Nguyên nhân cụ thể khi phải chuyển sang quy tắc dự phòng (hết quota, JSON lỗi, timeout, thiếu provider)."
+          },
           "campaign_id": {
             "type": "string",
             "maxLength": 80,
@@ -1251,6 +1271,28 @@
             "type": "array",
             "title": "Unmodeled Clauses",
             "description": "Các điều khoản mở nằm ngoài phạm vi cấu hình toán học."
+          },
+          "field_grounding": {
+            "items": {
+              "$ref": "#/components/schemas/FieldGroundingItem"
+            },
+            "type": "array",
+            "title": "Field Grounding",
+            "description": "Căn cứ nguồn gốc từng trường (trích từ văn bản / người dùng xác nhận / mặc định kỹ thuật / ngoài mô hình)."
+          },
+          "promise_scope_max_amount_exclusive": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promise Scope Max Amount Exclusive",
+            "description": "Giới hạn trên loại trừ khi thể lệ chỉ cam kết cho đơn dưới mức này (ví dụ 'Đơn dưới 100.000đ được hoàn 0đ')."
           }
         },
         "additionalProperties": false,
@@ -1511,6 +1553,30 @@
             "type": "string",
             "title": "Compiler Engine Used",
             "default": "provided-spec"
+          },
+          "compiler_degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "INVALID_JSON",
+                  "QUOTA_EXHAUSTED",
+                  "PROVIDER_TIMEOUT",
+                  "PROVIDER_UNAVAILABLE",
+                  "SCHEMA_GUARD"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compiler Degraded Reason"
+          },
+          "has_grounded_payout": {
+            "type": "boolean",
+            "title": "Has Grounded Payout",
+            "default": true
           },
           "promise_text_hash": {
             "type": "string",
@@ -2104,7 +2170,8 @@
               "EQUIVALENT_WITHIN_K",
               "COUNTEREXAMPLE_FOUND",
               "INCONCLUSIVE_HORIZON_EXCEEDED",
-              "SOLVER_TIMEOUT_UNKNOWN"
+              "SOLVER_TIMEOUT_UNKNOWN",
+              "INSUFFICIENT_POLICY_COMMITMENT"
             ],
             "title": "Verdict Status",
             "default": "EQUIVALENT_WITHIN_K"
@@ -2170,6 +2237,58 @@
         ],
         "title": "EquivalenceVerificationResult",
         "description": "Complete result of checking formal equivalence up to `max_tx_horizon` transactions."
+      },
+      "FieldGroundingItem": {
+        "properties": {
+          "field_path": {
+            "type": "string",
+            "title": "Field Path",
+            "description": "Đường dẫn trường trong CampaignSpec (ví dụ reward.fixed_amount, eligibility.min_amount)."
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "EXTRACTED_FROM_TEXT",
+              "USER_CONFIRMED",
+              "TECHNICAL_DEFAULT",
+              "UNMODELED"
+            ],
+            "title": "Origin",
+            "description": "Nguồn gốc giá trị: EXTRACTED_FROM_TEXT / USER_CONFIRMED / TECHNICAL_DEFAULT / UNMODELED."
+          },
+          "clause_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Id",
+            "description": "Mã mệnh đề nguồn trong clause_coverage nếu trích từ văn bản."
+          },
+          "source_excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Excerpt",
+            "description": "Đoạn trích nguyên văn tiếng Việt làm căn cứ cho giá trị này."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field_path",
+          "origin"
+        ],
+        "title": "FieldGroundingItem",
+        "description": "Provenance record distinguishing extracted, user-confirmed, default, and unmodeled fields."
       },
       "FieldMappingAudit": {
         "properties": {
@@ -2846,6 +2965,30 @@
           "compiler_engine": {
             "type": "string",
             "title": "Compiler Engine"
+          },
+          "compiler_degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "INVALID_JSON",
+                  "QUOTA_EXHAUSTED",
+                  "PROVIDER_TIMEOUT",
+                  "PROVIDER_UNAVAILABLE",
+                  "SCHEMA_GUARD"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compiler Degraded Reason"
+          },
+          "has_grounded_payout": {
+            "type": "boolean",
+            "title": "Has Grounded Payout",
+            "default": true
           },
           "provider_latency_ms": {
             "anyOf": [
@@ -4226,6 +4369,25 @@
             "title": "Compiler Engine Used",
             "default": "provided-spec"
           },
+          "compiler_degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "INVALID_JSON",
+                  "QUOTA_EXHAUSTED",
+                  "PROVIDER_TIMEOUT",
+                  "PROVIDER_UNAVAILABLE",
+                  "SCHEMA_GUARD"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compiler Degraded Reason"
+          },
           "input_source_mode": {
             "type": "string",
             "enum": [
@@ -4248,6 +4410,37 @@
           "config_spec_hash": {
             "type": "string",
             "title": "Config Spec Hash",
+            "default": ""
+          },
+          "has_grounded_payout": {
+            "type": "boolean",
+            "title": "Has Grounded Payout",
+            "default": true
+          },
+          "is_legacy_ungrounded_record": {
+            "type": "boolean",
+            "title": "Is Legacy Ungrounded Record",
+            "default": false
+          },
+          "recommended_gate_decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "REVIEW_REQUIRED",
+                  "BLOCK_RELEASE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Gate Decision"
+          },
+          "recommended_gate_reason_vi": {
+            "type": "string",
+            "title": "Recommended Gate Reason Vi",
             "default": ""
           },
           "promise_spec": {

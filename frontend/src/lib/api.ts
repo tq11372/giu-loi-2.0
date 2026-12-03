@@ -43,55 +43,138 @@ import type {
 } from "@/generated/api-types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+const GATEWAY_RETRY_DELAYS_MS = [1500, 3000];
+const NETWORK_RETRY_DELAY_MS = 1200;
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-  });
-  if (!res.ok) {
-    let detail = `Lỗi HTTP ${res.status}`;
-    try {
-      const errBody = (await res.json()) as { detail?: unknown };
-      if (typeof errBody.detail === "string") {
-        detail = errBody.detail;
-      } else if (errBody.detail) {
-        detail = JSON.stringify(errBody.detail);
-      }
-    } catch {
-      // keep fallback HTTP status message
-    }
-    throw new Error(detail);
+interface RequestRetryOptions {
+  retryTransient?: boolean;
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
   }
-  return (await res.json()) as T;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  options?: RequestRetryOptions,
+): Promise<T> {
+  const allowRetry = options?.retryTransient ?? true;
+  const maxGatewayAttempts = allowRetry ? GATEWAY_RETRY_DELAYS_MS.length + 1 : 1;
+  let networkRetried = false;
+
+  for (let attempt = 0; attempt < maxGatewayAttempts; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(init?.headers || {}),
+        },
+      });
+    } catch (err) {
+      if (isAbortError(err) || init?.signal?.aborted) {
+        throw err;
+      }
+      if (allowRetry && !networkRetried) {
+        networkRetried = true;
+        await sleepWithSignal(NETWORK_RETRY_DELAY_MS, init?.signal);
+        attempt -= 1;
+        continue;
+      }
+      throw err;
+    }
+
+    if (TRANSIENT_GATEWAY_STATUSES.has(res.status)) {
+      if (attempt < maxGatewayAttempts - 1) {
+        await sleepWithSignal(GATEWAY_RETRY_DELAYS_MS[attempt], init?.signal);
+        continue;
+      }
+      throw new Error(
+        `Máy chủ API đang khởi động lại hoặc tạm thời quá tải (HTTP ${res.status}). Vui lòng bấm Thử lại sau vài giây.`,
+      );
+    }
+
+    if (!res.ok) {
+      let detail = `Lỗi HTTP ${res.status}`;
+      try {
+        const errBody = (await res.json()) as { detail?: unknown };
+        if (typeof errBody.detail === "string") {
+          detail = errBody.detail;
+        } else if (errBody.detail) {
+          detail = JSON.stringify(errBody.detail);
+        }
+      } catch {
+        // keep fallback HTTP status message
+      }
+      throw new Error(detail);
+    }
+    return (await res.json()) as T;
+  }
+
+  throw new Error("Không thể kết nối tới máy chủ API. Vui lòng bấm Thử lại.");
 }
 
 export const api = {
-  health: () => requestJson<HealthCheckResponse>("/api/v1/health"),
-  listScenarios: () => requestJson<GoldenSeedScenario[]>("/api/v1/scenarios"),
-  parseAndCheckAmbiguity: (body: ParseAndAmbiguityRequest) =>
-    requestJson<ParseAndAmbiguityResponse>("/api/v1/parse-and-check-ambiguity", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  resolveAmbiguity: (body: ResolveAmbiguityRequest) =>
+  health: (signal?: AbortSignal) =>
+    requestJson<HealthCheckResponse>("/api/v1/health", { signal }),
+  listScenarios: (signal?: AbortSignal) =>
+    requestJson<GoldenSeedScenario[]>("/api/v1/scenarios", { signal }),
+  parseAndCheckAmbiguity: (
+    body: ParseAndAmbiguityRequest,
+    signal?: AbortSignal,
+  ) =>
+    requestJson<ParseAndAmbiguityResponse>(
+      "/api/v1/parse-and-check-ambiguity",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        signal,
+      },
+    ),
+  resolveAmbiguity: (body: ResolveAmbiguityRequest, signal?: AbortSignal) =>
     requestJson<ResolveAmbiguityResponse>("/api/v1/resolve-ambiguity", {
       method: "POST",
       body: JSON.stringify(body),
+      signal,
     }),
-  verifyEquivalence: (body: VerifyEquivalenceRequest) =>
+  verifyEquivalence: (body: VerifyEquivalenceRequest, signal?: AbortSignal) =>
     requestJson<VerifyEquivalenceResponse>("/api/v1/verify-equivalence", {
       method: "POST",
       body: JSON.stringify(body),
+      signal,
     }),
-  getRunById: (runId: string) =>
-    requestJson<VerifyEquivalenceResponse>(`/api/v1/runs/${encodeURIComponent(runId)}`),
-  getRegressionSuite: (campaignId: string) =>
+  getRunById: (runId: string, signal?: AbortSignal) =>
+    requestJson<VerifyEquivalenceResponse>(
+      `/api/v1/runs/${encodeURIComponent(runId)}`,
+      { signal },
+    ),
+  getRegressionSuite: (campaignId: string, signal?: AbortSignal) =>
     requestJson<RegressionSuiteResponse>(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/regression-tests`,
+      { signal },
     ),
   addRegressionCase: (campaignId: string, body: CreateRegressionCaseRequest) =>
     requestJson<RegressionCaseDTO>(
@@ -100,18 +183,25 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       },
+      { retryTransient: false },
     ),
   deleteRegressionCase: (campaignId: string, testId: string) =>
     requestJson<{ deleted: string }>(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/regression-tests/${encodeURIComponent(testId)}`,
       { method: "DELETE" },
+      { retryTransient: false },
     ),
-  runCiGate: (campaignId: string, body: CiGateRequest) =>
+  runCiGate: (
+    campaignId: string,
+    body: CiGateRequest,
+    signal?: AbortSignal,
+  ) =>
     requestJson<CiGateResponse>(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/ci-gate`,
       {
         method: "POST",
         body: JSON.stringify(body),
+        signal,
       },
     ),
   shopperCheck: (body: ShopperCheckRequest) =>
@@ -278,6 +368,22 @@ export const STATUS_LABELS: Record<TxStatus, string> = {
   CANCELLED: "Đã hủy trước thanh toán",
   REFUNDED_PARTIAL: "Hoàn tiền một phần",
   REFUNDED_FULL: "Hoàn tiền toàn bộ",
+};
+
+export const DEGRADED_REASON_LABELS: Record<string, string> = {
+  NO_PROVIDER: "Chưa cấu hình khóa AI — dùng bộ quy tắc dự phòng",
+  INVALID_JSON: "AI trả JSON sai định dạng sau 2 lượt tự sửa — chuyển quy tắc dự phòng",
+  QUOTA_EXHAUSTED: "Hết hạn mức / quota AI (HTTP 429 hoặc hạn mức ngày) — chuyển quy tắc dự phòng",
+  PROVIDER_TIMEOUT: "Nhà cung cấp AI quá thời gian chờ — chuyển quy tắc dự phòng",
+  PROVIDER_UNAVAILABLE: "Nhà cung cấp AI tạm thời gián đoạn — chuyển quy tắc dự phòng",
+  SCHEMA_GUARD: "Kết quả AI lệch loại công thức thưởng — chuyển quy tắc dự phòng",
+};
+
+export const FIELD_ORIGIN_LABELS: Record<string, string> = {
+  EXTRACTED_FROM_TEXT: "Trích từ văn bản",
+  USER_CONFIRMED: "Người duyệt chốt",
+  TECHNICAL_DEFAULT: "Mặc định kỹ thuật",
+  UNMODELED: "Ngoài mô hình",
 };
 
 export function createBlankCampaignSpec(id = "camp-custom"): CampaignSpec {

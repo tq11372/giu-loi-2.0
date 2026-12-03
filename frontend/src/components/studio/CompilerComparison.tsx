@@ -1,13 +1,17 @@
 import type {
   CampaignSpec,
   CompilerComparison as GrammarResult,
+  FieldGroundingItem,
 } from "@/generated/api-types";
 import schema from "@/generated/ui-schema.json";
 import {
+  ALL_CATEGORIES_LIST,
   BANK_STATUS_LABELS,
   BASIS_LABELS,
   CATEGORY_LABELS,
   CLAWBACK_LABELS,
+  DEGRADED_REASON_LABELS,
+  FIELD_ORIGIN_LABELS,
   formatVnd,
   MONETARY_CAP_LABELS,
   ORDER_MODE_LABELS,
@@ -25,6 +29,8 @@ export type CompileMeasurement = {
   providerMs?: number | null;
   grammar?: GrammarResult | null;
   spec: CampaignSpec;
+  degradedReason?: string | null;
+  hasGroundedPayout?: boolean;
 };
 
 const labels: Record<string, string> = {
@@ -95,13 +101,52 @@ export function CompilerComparison({
   measurement: CompileMeasurement;
   compact?: boolean;
 }) {
-  const { engine, elapsedMs, providerMs, grammar, spec } = measurement;
+  const {
+    engine,
+    elapsedMs,
+    providerMs,
+    grammar,
+    spec,
+    degradedReason,
+    hasGroundedPayout = true,
+  } = measurement;
+  const effectiveDegradedReason =
+    degradedReason ?? spec.compilation_degraded_reason ?? null;
   const isCache = /^(?:db-cache|cache):/i.test(engine);
   const isFallback =
     Boolean(spec.compilation_degraded) || /fallback|degraded/i.test(engine);
   const isGrammar =
     /deterministic|grammar/i.test(engine) && !isCache && !isFallback;
   const isProvider = !isGrammar && !isFallback && !isCache;
+
+  const groundingList: FieldGroundingItem[] = spec.field_grounding ?? [];
+  const findGrounding = (...prefixes: string[]): FieldGroundingItem | null => {
+    for (const prefix of prefixes) {
+      const hit = groundingList.find(
+        (g) => g.field_path === prefix || g.field_path.startsWith(`${prefix}.`),
+      );
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const rewardGrounding = findGrounding(
+    "reward.fixed_amount",
+    "reward.rate_bps",
+    "reward.tiers",
+    "reward",
+  );
+  const minGrounding = findGrounding(
+    "eligibility.min_amount",
+    "promise_scope.max_amount_exclusive",
+  );
+  const capGrounding = findGrounding("reward.per_tx_cap");
+  const usesGrounding = findGrounding("caps_and_lifecycle.max_uses_campaign");
+  const catGrounding = findGrounding("eligibility.allowed_categories");
+  const narrowedCategories =
+    spec.eligibility?.allowed_categories &&
+    spec.eligibility.allowed_categories.length < ALL_CATEGORIES_LIST.length
+      ? spec.eligibility.allowed_categories
+      : null;
 
   const differences: { key: string; before: string; after: string }[] = [];
   if (grammar && (isProvider || isCache)) {
@@ -144,11 +189,30 @@ export function CompilerComparison({
       ? ` · ${(providerMs / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} giây`
       : "";
 
+  const originTag = (g: FieldGroundingItem | null) => {
+    if (!g) return null;
+    const isDefault = g.origin === "TECHNICAL_DEFAULT";
+    return (
+      <span
+        className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
+          isDefault
+            ? "bg-slate-100 text-[#64748B]"
+            : g.origin === "USER_CONFIRMED"
+              ? "bg-[#EEF2FF] text-[#3730A3]"
+              : "bg-[#ECFDF5] text-[#047857]"
+        }`}
+        title={g.source_excerpt || undefined}
+      >
+        {FIELD_ORIGIN_LABELS[g.origin] ?? g.origin}
+      </span>
+    );
+  };
+
   return (
     <section
       aria-live="polite"
       className={`min-w-0 rounded-xl border p-4 text-xs ${
-        isFallback
+        isFallback || !hasGroundedPayout
           ? "border-[#FDE68A] bg-[#FFFBEB]"
           : "border-[#E6E8EC] bg-white"
       }`}
@@ -167,7 +231,10 @@ export function CompilerComparison({
 
       {isFallback && (
         <p className="mt-1.5 leading-relaxed text-[#B45309]">
-          AI chưa phản hồi. Điều kiện dưới đây được trích xuất bằng quy tắc dự phòng và bắt buộc rà soát trước khi phát hành.
+          {effectiveDegradedReason
+            ? (DEGRADED_REASON_LABELS[effectiveDegradedReason] ??
+              "AI chưa phản hồi — đang dùng bộ quy tắc dự phòng.")
+            : "AI chưa phản hồi. Điều kiện dưới đây được trích xuất bằng quy tắc dự phòng và bắt buộc rà soát trước khi phát hành."}
         </p>
       )}
       {isCache && (
@@ -175,8 +242,13 @@ export function CompilerComparison({
           Sử dụng kết quả đã xác thực từ bộ đệm cùng văn bản thể lệ.
         </p>
       )}
+      {!hasGroundedPayout && (
+        <p className="mt-2 rounded-lg border border-[#FDE68A] bg-white/90 px-3 py-2 font-medium leading-relaxed text-[#B45309]">
+          Văn bản hiện chưa chứa cam kết chi trả (mức hoàn, tỷ lệ giảm hoặc bậc ưu đãi cụ thể). Hệ thống không coi giá trị mặc định kỹ thuật là cam kết và sẽ không tự chặn phát hành. Vui lòng bổ sung thể lệ trước khi đối chiếu.
+        </p>
+      )}
 
-      {spec.reward && !compact && (
+      {spec.reward && !compact && hasGroundedPayout && (
         <dl
           aria-label="Điều kiện đọc được từ thể lệ"
           className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
@@ -184,8 +256,11 @@ export function CompilerComparison({
           <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
             <dt className="text-[11px] text-[#94A3B8]">Ngưỡng đơn</dt>
             <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
-              {display(spec.eligibility?.min_amount, "min_amount")}
+              {spec.promise_scope_max_amount_exclusive != null
+                ? `< ${formatVnd(spec.promise_scope_max_amount_exclusive)}`
+                : display(spec.eligibility?.min_amount, "min_amount")}
             </dd>
+            {originTag(minGrounding)}
           </div>
           <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
             <dt className="text-[11px] text-[#94A3B8]">Mức ưu đãi</dt>
@@ -199,12 +274,14 @@ export function CompilerComparison({
                     "fixed_amount",
                   )}
             </dd>
+            {originTag(rewardGrounding)}
           </div>
           <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
             <dt className="text-[11px] text-[#94A3B8]">Trần mỗi đơn</dt>
             <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
               {display(spec.reward.per_tx_cap, "per_tx_cap")}
             </dd>
+            {originTag(capGrounding)}
           </div>
           <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-2">
             <dt className="text-[11px] text-[#94A3B8]">Số lượt / khách</dt>
@@ -214,8 +291,34 @@ export function CompilerComparison({
                 "max_uses_campaign",
               )}
             </dd>
+            {originTag(usesGrounding)}
           </div>
         </dl>
+      )}
+
+      {!compact && hasGroundedPayout && (
+        <div className="mt-2.5 space-y-1.5 text-[11px] text-[#475569]">
+          {narrowedCategories && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1.5">
+              <span className="font-medium text-[#0F172A]">Danh mục áp dụng:</span>
+              <span className="font-semibold text-[#BE185D]">
+                {narrowedCategories.map((c) => CATEGORY_LABELS[c] ?? c).join(", ")}
+              </span>
+              {catGrounding?.source_excerpt && (
+                <span className="text-[#64748B]">
+                  · trích từ &ldquo;{catGrounding.source_excerpt.slice(0, 72)}
+                  {catGrounding.source_excerpt.length > 72 ? "…" : ""}&rdquo;
+                </span>
+              )}
+            </div>
+          )}
+          {rewardGrounding?.source_excerpt && (
+            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] px-3 py-1.5">
+              <span className="font-medium text-[#0F172A]">Đoạn nguồn cam kết: </span>
+              <span>&ldquo;{rewardGrounding.source_excerpt}&rdquo;</span>
+            </div>
+          )}
+        </div>
       )}
 
       {(isProvider || isCache) && (

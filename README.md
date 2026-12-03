@@ -1,92 +1,118 @@
-# GIỮ LỜI 2.0 — Trợ lý AI duyệt chiến dịch cho đội Vận hành và QA
+# GIỮ LỜI 2.0 — Trợ lý AI duyệt chiến dịch khuyến mãi cho đội Vận hành và QA
 
 **Bài dự thi chính thức: MoMo Tech Contest 2026 (`Imagine the Future Workspace — Human Centered. AI Powered`)**  
 **Đội dự thi:** `vip5trebro` (Mã đội: `TD26-532S6S`)  
-**Chủ đề chính** · **Trợ lý AI cho đội Vận hành và QA fintech**
+**Chủ đề chính:** Trợ lý AI cho đội Vận hành và QA fintech
 
 ---
 
-## 1. Duyệt chiến dịch trước khi phát hành
+## 1. Mục tiêu sản phẩm: Ba câu hỏi trước giờ lên sóng
 
-Giữ Lời tìm ra giao dịch mà QA chưa nghĩ đến, để người duyệt quyết định trước khi khách bị trả sai tiền. Ops so sánh thể lệ với cấu hình, lưu hóa đơn gây lệch làm ca hồi quy và kiểm tra lại phiên bản đã sửa.
+Giữ Lời giúp nhân sự Ops/QA tự trả lời được ba câu hỏi cốt lõi trước khi phát hành một chương trình khuyến mãi:
+1. **Thể lệ hứa điều gì?** (Trích xuất có căn cứ từng trường từ văn bản tiếng Việt, phân biệt rõ giá trị trích từ văn bản, giá trị người duyệt xác nhận, mặc định kỹ thuật và điều khoản ngoài mô hình.)
+2. **Hóa đơn nào chứng minh cấu hình chạy khác lời hứa?** (Bộ giải Z3 sinh chuỗi hóa đơn phản ví dụ ngắn nhất kèm thứ tự tạo đơn/thanh toán, truy vết thẳng từ đoạn thể lệ → trường cấu hình → phép tính trên hóa đơn, và đối chứng chéo bằng Python Oracle.)
+3. **Ai cần quyết định bước tiếp theo?** (Tách riêng kết quả đối chiếu và quyết định phát hành `PASS` / `REVIEW_REQUIRED` / `BLOCK_RELEASE` gắn chặt với cặp mã băm SHA-256 của đúng phiên bản đang xem.)
 
 [Mở Web Studio](https://giu-loi-2-0.vercel.app/) · [Kiểm tra API](https://giu-loi-api.onrender.com/api/v1/health)
 
-Trang chủ mở S09 với điều kiện dựng sẵn. Bấm **Đọc trực tiếp thể lệ này** hoặc **Thử câu gõ nhanh không dấu (AI Live)** để chạy trình biên dịch trên văn bản. Giao diện hiển thị nguồn thực tế, có thể là nhà cung cấp AI, kết quả đã lưu hoặc quy tắc tiếng Việt. Nút **Chi tiết kỹ thuật cho Kỹ sư** mở phạm vi kiểm tra. Trang `/shopper` là phòng thử nghiệm giỏ hàng giả lập cho QA và CSKH.
-
-## 2. Kiến Trúc Kỹ Thuật
-- **Ngôn ngữ trung gian `PromoIR` 12 chiều (`backend/app/schema/promo_ir.py`):** Nguồn sự thật duy nhất (Single Source of Truth) biểu diễn trọn vẹn hồ sơ khách, 5 chế độ thứ tự đơn, cơ sở tiền (`GROSS` / `NET`), khung giờ & độ trễ thanh toán, bậc thang/phần trăm/làm tròn VNĐ, trần tích lũy và 4 chính sách thu hồi khi hoàn đơn.
-- **Trình biên dịch Z3 thuần `QF_LIA` (`backend/app/engine/z3_compiler.py`):** Khử hoàn toàn phép chia phi tuyến và toán tử `div`/`mod` bằng biến thương–dư Euclid có bộ nhớ đệm AST; cô lập `z3.Context()` riêng cho từng yêu cầu để cô lập trạng thái giữa các lượt giải.
-- **Bộ tính chuẩn Độc lập (`backend/app/engine/interpreter.py`):** Kiểm chứng chéo mọi phản ví dụ do Z3 sinh ra (`1.050/1.050` phép thử ngẫu nhiên `Hypothesis` khớp `0 VNĐ` sai lệch).
-- **Đường ống AI Ngôn ngữ Có Kiểm soát (`backend/app/llm/`):** Chuẩn hóa Unicode NFC kèm tọa độ UTF-16 an toàn với emoji, dò 8 mẫu câu mơ hồ có Z3 hậu thuẫn, hỗ trợ đa nhà cung cấp (`Gemini` + `OpenAI` Failover) với vòng tự sửa lỗi 2 lượt (Self-Repair).
+### Thao tác nhanh trên Studio (không cần đăng nhập ở chế độ Demo)
+- Trang chủ mở sẵn kịch bản **S09** và tự đối chiếu ngay: hiển thị **Lệch 20.000đ trên hóa đơn mô phỏng**, quyết định **BLOCK_RELEASE**, bảng hóa đơn (thứ tự tạo & thanh toán) và khối **Truy vết khoản lệch**.
+- Bấm **Lưu kịch bản hồi quy** → **Áp dụng bản vá cấu hình** → **Chạy cổng CI** để xác nhận chuyển sang **Khớp trong 4 giao dịch đã kiểm tra** và **PASS** (trong phạm vi `K ≤ 4` và các điều khoản đã mô hình hóa).
+- Bấm **Nhập mới** hoặc các chip thử nhanh (**Câu không dấu (AI)**, **Đồ ăn 187k (AI)**, **Thưởng > trần**, **Câu mơ hồ đơn đầu**) rồi bấm **Đọc bằng AI** và **Kiểm tra ngay**.
+- Mở **Lớp kỹ thuật chuyên sâu & xuất kiểm thử** để xem đối chiếu AI vs Grammar, dấu vết kiểm toán (Audit ID), mã băm SHA-256 và xuất mã test hồi quy (`Pytest`, `Java 21`, `Go test`, `Postman`).
+- Trang `/shopper` là phòng thử nghiệm giỏ hàng giả lập cho QA và CSKH; trang `/runs/[runId]` là biên bản kiểm duyệt chia sẻ cố định.
 
 ---
 
-## 3. Hướng dẫn chạy và kiểm tra
+## 2. Kiến Trúc Kỹ Thuật
+- **Ngôn ngữ trung gian `PromoIR` 12 chiều (`backend/app/schema/promo_ir.py`):** Nguồn sự thật duy nhất (Single Source of Truth) cho hồ sơ khách, 5 chế độ thứ tự đơn, cơ sở tính ngưỡng (`GROSS` / `NET`), khung giờ & độ trễ thanh toán, bậc thang/phần trăm/làm tròn VNĐ, trần tích lũy, 4 chính sách thu hồi hoàn đơn, và nguồn trích xuất từng trường (`field_grounding`).
+- **Trình biên dịch Z3 thuần `QF_LIA` (`backend/app/engine/z3_compiler.py`, `synthesizer.py`):** Khử phép chia phi tuyến bằng biến thương–dư Euclid; cô lập `z3.Context()` cho từng yêu cầu; ưu tiên giao phạm vi chung khi tìm phản ví dụ để cô lập đúng trường cấu hình lệch (đã khắc phục lỗi chọn lệch danh mục ở VN23 và tổng quát hóa cho mọi danh mục/nguồn tiền/mức trần).
+- **Bộ tính chuẩn Độc lập (`backend/app/engine/interpreter.py`):** Kiểm chứng chéo 100% phản ví dụ do Z3 sinh ra (`1.050/1.050` phép thử ngẫu nhiên `Hypothesis` khớp `0 VNĐ` sai lệch).
+- **Đường ống AI Ngôn ngữ Có Kiểm soát (`backend/app/llm/`):** Chuẩn hóa Unicode NFC + tọa độ UTF-16, tách 3 màu phủ ngữ nghĩa (Xanh / Vàng / Cam), lọc đầu vào thiếu cam kết chi trả (`INSUFFICIENT_POLICY_COMMITMENT` → `REVIEW_REQUIRED`, không chặn nhầm từ mặc định), phân loại rõ nguyên nhân dự phòng (`INVALID_JSON`, `QUOTA_EXHAUSTED`, `PROVIDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `NO_PROVIDER`), hỗ trợ đa nhà cung cấp (`Gemini` + `OpenAI`/`Groq` Failover) với vòng tự sửa lỗi 2 lượt và cache SQL.
 
-### Cách 1: Chạy bằng Docker Compose (Khuyên dùng)
-```bash
-cp .env.example .env
-# (Tùy chọn) Điền GEMINI_API_KEY / OPENAI_API_KEY, GIU_LOI_API_KEY, POSTGRES_PASSWORD vào file .env
-docker compose up --build
-```
-- **Giao diện Web Studio & Trợ lý Người Mua:** `http://localhost:3000`
-- **Tài liệu Tương tác OpenAPI 3.1 (Scalar):** `http://localhost:8000/scalar`
-- **Bảo mật API & Doanh nghiệp tùy chọn:** Hỗ trợ xác thực **`Authorization: Bearer <HS256 JWT>` kèm phân quyền RBAC** (`VIEWER` / `MARKETING` / `OPS_QA` / `APPROVER` / `ADMIN`), khóa **`X-API-Key`** (`GIU_LOI_API_KEY`), cô lập dữ liệu đa phòng ban (`tenant_id`), hạn mức gọi AI theo ngày/phòng ban (`GIU_LOI_MAX_LLM_CALLS_PER_TENANT_DAY`), bộ đệm/rate-limit chia sẻ qua **Redis** (`REDIS_URL`), **Alembic** DB migration (`alembic upgrade head`), và OWASP HTTP Security Headers. Khi không đặt biến bí mật, hệ thống chạy mở trực tiếp phục vụ demo cục bộ không cần đăng nhập.
+---
 
-### Cách 2: Chạy trực tiếp trên máy cục bộ (Windows / macOS / Linux)
+## 3. Hướng Dẫn Chạy, Kiểm Thử & Tái Lập Số Liệu
+
+### Cách 1: Chạy trực tiếp trên máy cục bộ (Windows / macOS / Linux)
 ```powershell
-# Terminal 1 — Backend (Python 3.13 & uv)
+# Terminal 1 — Backend (Python 3.13+ & uv)
 cd backend
 uv sync --locked
-uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000 --reload
+uv run alembic upgrade head
+uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000
 
 # Terminal 2 — Frontend (Node.js 22)
 cd frontend
 npm ci
-npm run dev
+npm run build
+npm run start -- -H 127.0.0.1 -p 3000
 ```
-*(Trên Windows có thể chạy nhanh bằng lệnh `.\START_LOCAL.ps1`).*
+*(Trên Windows có thể dùng `.\START_LOCAL.ps1`. Truy cập Studio tại `http://localhost:3000` và tài liệu OpenAPI 3.1 Scalar tại `http://localhost:8000/scalar`.)*
 
-### Chạy Bộ Kiểm Thử & Tái Lập Số Liệu `GiữLời-Bench 200`
+### Cách 2: Chạy bằng Docker Compose
 ```bash
+cp .env.example .env
+# (Tùy chọn) Điền GEMINI_API_KEY / OPENAI_API_KEY, GIU_LOI_API_KEY, GIU_LOI_JWT_SECRET, POSTGRES_PASSWORD
+docker compose up --build
+```
+*(Đã kiểm chứng E2E đủ 4 container ngày `03/12/2026` với `postgres:16-alpine` + `valkey/valkey:8-alpine` `BSD-3-Clause` + backend Python 3.13 + frontend Next.js 15; xem digest thật và kiểm kê giấy phép tại `deliverables/license_audit.md`.)*
+
+### Chạy Kiểm Thử Tự Động & Tái Lập Đánh Giá
+```powershell
+# 1. Lint, Typecheck & Toàn bộ kiểm thử Backend (192 tests)
 cd backend
 uv run ruff check .
 uv run mypy app scripts tests
-uv run pytest -v
-PYTHONPATH=.:.. uv run python ../benchmarks/run_eval.py
-# (Tùy chọn đối chứng Direct-LLM khi có API key còn hạn mức):
-# PYTHONPATH=.:.. uv run python ../benchmarks/run_eval.py --live-llm --llm-sample 18
-PYTHONPATH=.:.. uv run python ../benchmarks/real_world_stress_test.py
+uv run pytest -q
+
+# 2. Typecheck & Build Frontend
+cd ..\frontend
+npx tsc --noEmit
+npm run build
+
+# 3. Tái lập GiữLời-Bench 200 (đếm theo verdict_status)
+cd ..\backend
+$env:PYTHONPATH = ".;.."
+uv run python ..\benchmarks\run_eval.py
+
+# 4. Tái lập Blind Eval 25 (Grammar & Live AI — lưu log mới, giữ log lịch sử)
+cd ..
+$env:PYTHONPATH = (Resolve-Path backend).Path
+.\backend\.venv\Scripts\python.exe .\benchmarks\external_eval\run_blind_eval.py --output .\benchmarks\external_eval\grammar_20261202.json
+.\backend\.venv\Scripts\python.exe .\benchmarks\external_eval\run_blind_eval.py --prefer-llm --gemini-model gemini-3.5-flash-lite,gemini-3.1-flash-lite --output .\benchmarks\external_eval\live_20261202.json
+
+# 5. Tái lập Holdout 20 ca giá trị tăng thêm AI (chốt nhãn trước lần chạy đầu)
+.\backend\.venv\Scripts\python.exe .\benchmarks\external_eval\run_holdout_eval.py --output .\benchmarks\external_eval\holdout_grammar_20261202.json
+.\backend\.venv\Scripts\python.exe .\benchmarks\external_eval\run_holdout_eval.py --prefer-llm --gemini-model gemini-3.5-flash-lite,gemini-3.1-flash-lite --output .\benchmarks\external_eval\holdout_live_20261202.json
+
+# 6. Kiểm toán giấy phép & đóng gói ZIP sạch
+cd backend
 uv run python -m scripts.audit_licenses
+uv run python -m scripts.build_clean_submission_zip
 ```
 
-### Vận hành bản demo công khai
-
-- Đặt các khóa API và chuỗi kết nối SQL trong biến môi trường phía máy chủ. `DATABASE_URL` trên cloud trỏ vào PostgreSQL bên ngoài container. Khi thiếu biến này, backend dùng SQLite và bản ghi trên ổ đĩa Render Free có thể mất khi service ngủ hoặc khởi động lại.
-- Cấu hình mẫu thử `gemini-3.5-flash-lite`, rồi `gemini-3.1-flash-lite` và Groq `openai/gpt-oss-120b` nếu đã cấu hình khóa. Google chuyển hướng Gemini 2.5 Flash từ 01/12/2026. Groq đã ngừng Llama 3.3 70B trên Free Tier. Kiểm tra giới hạn thực tế trên tài khoản trước khi quay demo. [Google Gemini](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-models) · [Groq](https://console.groq.com/docs/changelog)
-- Thể lệ trùng và đã biên dịch thành công có thể đọc lại từ cache SQL. Khi không có kết quả AI dùng được, hệ thống đọc bằng quy tắc dự phòng và giữ quyết định ở trạng thái cần duyệt. Gói miễn phí vẫn có giới hạn lượt gọi và có thể khởi động chậm. [Render Free](https://render.com/docs/free)
+### Chế độ Demo vs Chế độ Doanh nghiệp
+- **Chế độ Demo (mặc định):** Không đặt `GIU_LOI_API_KEY` / `GIU_LOI_JWT_SECRET` → `auth_enforced=false`, dễ mở trực tiếp với dữ liệu giả lập.
+- **Chế độ Doanh nghiệp:** Đặt `GIU_LOI_API_KEY` và `GIU_LOI_JWT_SECRET` (bật HS256 JWT RBAC `VIEWER`/`MARKETING`/`OPS_QA`/`APPROVER`/`ADMIN`, cô lập đa phòng ban `tenant_id`, khóa `reviewer_id` theo JWT, hạn mức AI ngày `GIU_LOI_MAX_LLM_CALLS_PER_TENANT_DAY`, PostgreSQL + Redis/Valkey, OWASP headers). Xem chi tiết vận hành, công thức chi phí AI và mẫu bàn giao QA staging tại [deliverables/STAGING_QA_HANDOFF_TEMPLATE.md](deliverables/STAGING_QA_HANDOFF_TEMPLATE.md).
 
 ---
 
 ## 4. Khai Báo Tuân Thủ Thể Lệ Cuộc Thi (Điều 12 & Điều 28)
 
-### 4.1. Khai báo Nguồn dữ liệu & Bảo vệ Dữ liệu Cá nhân (Điều 12.4)
-- **Mẫu do đội biên soạn.** 15 kịch bản mở sẵn trong `backend/app/db/seed_scenarios.py` mang theo cấu hình chuẩn hóa. 200 ca trong `benchmarks/data/giu_loi_bench_200.jsonl` là dữ liệu kiểm thử tổng hợp. Đây không phải giao dịch người dùng thật.
-- **Thể lệ công khai.** Các ca ngoài phân phối và tập đánh giá trong `benchmarks/external_eval/` dùng văn bản mô phỏng hoặc diễn đạt lại; xem xuất xứ và trạng thái nhãn trong từng bộ. Kết quả trên mẫu tổng hợp có ý nghĩa trong phạm vi và cấu hình ghi ở báo cáo tương ứng.
-- **Nội dung người dùng nhập.** Khi dùng AI, văn bản thể lệ hoặc ảnh tương ứng được gửi tới nhà cung cấp đang cấu hình. Gói Gemini miễn phí có thể dùng nội dung gửi lên để cải thiện dịch vụ theo điều khoản của Google. Cơ sở dữ liệu lưu kết quả kiểm chứng, ca hồi quy, bản dịch đã xác thực và nhật ký duyệt. Nhật ký có thể gồm định danh người duyệt. Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập trong demo công khai. [Điều khoản Gemini API](https://aistudio.google.com/docs/terms)
+### 4.1. Nguồn dữ liệu & Quyền riêng tư (Điều 12.4)
+- **Dữ liệu tổng hợp & diễn đạt lại (Zero-PII):** `15 Golden Seed` (`backend/app/db/seed_scenarios.py`), `GiữLời-Bench 200` (`benchmarks/data/giu_loi_bench_200.jsonl`), `Holdout 20` nội bộ (`benchmarks/external_eval/holdout_ai_value_20.jsonl`), `12 ca OOD` (`benchmarks/real_world_stress_test.py`), và `Blind Eval 25` (`benchmarks/external_eval/blind_eval_25.jsonl` diễn đạt lại từ 25 URL công khai). Không sử dụng dữ liệu cá nhân hay cấu hình nội bộ thật.
+- **Dữ liệu gửi ra nhà cung cấp AI:** Chỉ gửi văn bản thể lệ hoặc ảnh banner người dùng chủ động đưa lên khi dùng nhánh AI; giao diện có thông báo rõ chỉ nhập thể lệ công khai hoặc dữ liệu giả lập.
 
-### 4.2. Khai báo Tài sản có sẵn (Điều 12.5 & Điều 28.1)
-- Dự án được khởi tạo mới hoàn toàn trong thời gian cuộc thi (sau ngày công bố đề 20/11/2026). Không sử dụng sản phẩm đã phát triển từ trước; chỉ sử dụng cấu trúc khung khởi tạo tiêu chuẩn của `FastAPI` và `Next.js App Router`.
+### 4.2. Tài sản có sẵn (Điều 12.5 & Điều 28.1)
+- Dự án khởi tạo mới trong thời gian cuộc thi (sau ngày công bố đề 20/11/2026), sử dụng bộ khung chuẩn `FastAPI` và `Next.js App Router`.
 
-### 4.3. Danh sách Thư viện Mã nguồn mở & Giấy phép (Điều 28.3 — Đã kiểm kê toàn bộ Lockfile & `uv.lock`)
-Xem báo cáo kiểm kê tự động toàn bộ `42` gói Python và `137` mục `frontend/package-lock.json` tại `deliverables/license_audit.md` (`0` gói `AGPL` / `SSPL` / `Commons Clause` / `GPL` đơn phương):
-- **Backend:** `fastapi` (MIT), `pydantic` (MIT), `z3-solver` (MIT — Microsoft Research), `sqlalchemy` (MIT), `alembic` (MIT), `redis` (MIT), `pg8000` (BSD-3-Clause), `httpx` (BSD-3-Clause), `uvicorn` (BSD-3-Clause).
-- **Frontend:** `next` (MIT), `react` / `react-dom` (MIT), `lucide-react` (ISC), `tailwindcss` (MIT).
-- **Khai báo minh bạch tổng `17` mục Copyleft yếu bắc cầu (Tuân thủ Điều 28.3):** `1` gói Python runtime bắc cầu (`certifi` — `MPL-2.0`, kho chứng chỉ CA gốc đi kèm `httpx`/`httpcore`), `2` gói Python chỉ dùng phát triển/kiểm thử (`hypothesis`, `pathspec` — `MPL-2.0`, không đóng gói vào container production), và `14` mục nhị phân tùy chọn (`optional: true`) `@img/sharp-libvips-*` (`LGPL-3.0-or-later`, đi kèm Next.js; dự án đã cấu hình `images: { unoptimized: true }` trong `frontend/next.config.mjs` và không chỉnh sửa mã nguồn gốc).
-- **Khai báo riêng dữ liệu ghi công (`CC-BY-4.0`):** `caniuse-lite` (bảng tra cứu trình duyệt đi kèm `browserslist`/Next.js, không phải Copyleft, giữ nguyên ghi công gốc).
+### 4.3. Thư viện Mã nguồn mở, Ảnh Docker & Giấy phép (Điều 28.3)
+Xem báo cáo kiểm kê tự động đầy đủ tại [deliverables/license_audit.md](deliverables/license_audit.md):
+- **Thư viện Python (`uv.lock`) & Node (`package-lock.json`):** `0` gói thư viện mang giấy phép `AGPL` / `SSPL` / `Commons Clause` / `GPL` đơn phương.
+- **17 mục Copyleft yếu (`MPL-2.0` / `LGPL-3.0-or-later`):** `1` gói Python runtime bắc cầu (`certifi` — `MPL-2.0`), `2` gói Python chỉ dùng phát triển/test (`hypothesis`, `pathspec` — `MPL-2.0`), và `14` mục nhị phân tùy chọn `@img/sharp-libvips-*` (`LGPL-3.0-or-later`; đã đặt `images: { unoptimized: true }` trong `frontend/next.config.mjs`). `caniuse-lite` thuộc nhóm dữ liệu ghi công `CC-BY-4.0`.
+- **Ảnh Container Docker (tách biệt với thư viện client):** `postgres:16-alpine` (PostgreSQL License, đo thật `PostgreSQL 16.16`), **`valkey/valkey:8-alpine`** (`BSD-3-Clause`, đo thật `Valkey 8.1.12` — đã thay thế hoàn toàn `redis:7-alpine` `RSALv2/SSPLv1`, tương thích 100% với thư viện Python client `redis` `MIT`), `python:3.13-slim` (PSF-2.0 / Debian, `Python 3.13.18`), và `node:22-alpine` (MIT / Alpine, `Node v22.23.5`). Tổng cộng **`0` thư viện và `0` ảnh Docker** thuộc `AGPL / SSPL / RSALv2`.
 
-### 4.4. Khai báo Công cụ AI sử dụng (Điều 28.4)
-- **Trong quá trình phát triển:** Sử dụng trợ lý lập trình AI **Google Antigravity** (hỗ trợ viết mã, sinh bộ kiểm thử tự động và rà soát kiến trúc dưới sự chỉ đạo, kiểm duyệt của đội thi).
-- **Trong quá trình hoàn thiện.** OpenAI Codex hỗ trợ chỉnh mã, chạy kiểm tra và chuẩn bị tài liệu nộp.
-- **Trong khi vận hành sản phẩm.** Dịch vụ có thể dùng Gemini hoặc API tương thích OpenAI được cấu hình phía máy chủ. Xem phiên bản mẫu trong `.env.example`. Khóa và địa chỉ cơ sở dữ liệu thực tế chỉ đặt trong môi trường riêng. Theo dõi nguồn trả lời thực tế của từng lần biên dịch.
+### 4.4. Công cụ AI sử dụng (Điều 28.4)
+- **Phát triển & hoàn thiện:** Google Antigravity và OpenAI Codex hỗ trợ viết mã, kiểm thử và tài liệu dưới sự rà soát, thực thi và kiểm chứng trực tiếp của nhóm.
+- **Runtime:** `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` / tùy chọn API tương thích OpenAI (`groq:openai/gpt-oss-120b`); mọi phản ví dụ đều được chứng minh bởi Z3 và đối chứng độc lập bằng Python Oracle.

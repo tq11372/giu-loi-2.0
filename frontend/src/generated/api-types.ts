@@ -70,6 +70,7 @@ export interface CampaignPayoutBreakdown {
 
 export interface CampaignSpec {
   compilation_degraded?: boolean;
+  compilation_degraded_reason?: "NO_PROVIDER" | "INVALID_JSON" | "QUOTA_EXHAUSTED" | "PROVIDER_TIMEOUT" | "PROVIDER_UNAVAILABLE" | "SCHEMA_GUARD" | null;
   campaign_id?: string;
   campaign_name?: string;
   source_text?: string | null;
@@ -79,6 +80,8 @@ export interface CampaignSpec {
   caps_and_lifecycle?: CapAndLifecyclePolicy;
   clause_coverage?: Array<ClauseCoverageItem>;
   unmodeled_clauses?: Array<string>;
+  field_grounding?: Array<FieldGroundingItem>;
+  promise_scope_max_amount_exclusive?: number | null;
 }
 
 export interface CapAndLifecyclePolicy {
@@ -120,6 +123,8 @@ export interface CiGateResponse {
   gate_decision: "PASS" | "REVIEW_REQUIRED" | "BLOCK_RELEASE";
   gate_reason_vi?: string;
   compiler_engine_used?: string;
+  compiler_degraded_reason?: "NO_PROVIDER" | "INVALID_JSON" | "QUOTA_EXHAUSTED" | "PROVIDER_TIMEOUT" | "PROVIDER_UNAVAILABLE" | "SCHEMA_GUARD" | null;
+  has_grounded_payout?: boolean;
   promise_text_hash?: string;
   promise_spec_hash?: string;
   config_spec_hash?: string;
@@ -220,7 +225,7 @@ export interface EligibilityRule {
 
 export interface EquivalenceVerificationResult {
   is_equivalent: boolean;
-  verdict_status?: "EQUIVALENT_WITHIN_K" | "COUNTEREXAMPLE_FOUND" | "INCONCLUSIVE_HORIZON_EXCEEDED" | "SOLVER_TIMEOUT_UNKNOWN";
+  verdict_status?: "EQUIVALENT_WITHIN_K" | "COUNTEREXAMPLE_FOUND" | "INCONCLUSIVE_HORIZON_EXCEEDED" | "SOLVER_TIMEOUT_UNKNOWN" | "INSUFFICIENT_POLICY_COMMITMENT";
   horizon_sufficient_for_caps?: boolean;
   required_min_horizon?: number;
   soundness_notice_vi?: string;
@@ -229,6 +234,13 @@ export interface EquivalenceVerificationResult {
   solve_time_ms: number;
   broken_promise_witness?: CounterexampleWitness | null;
   promo_exploit_witness?: CounterexampleWitness | null;
+}
+
+export interface FieldGroundingItem {
+  field_path: string;
+  origin: "EXTRACTED_FROM_TEXT" | "USER_CONFIRMED" | "TECHNICAL_DEFAULT" | "UNMODELED";
+  clause_id?: string | null;
+  source_excerpt?: string | null;
 }
 
 export interface FieldMappingAudit {
@@ -358,6 +370,8 @@ export interface ParseAndAmbiguityRequest {
 export interface ParseAndAmbiguityResponse {
   compiled_promise_spec: CampaignSpec;
   compiler_engine: string;
+  compiler_degraded_reason?: "NO_PROVIDER" | "INVALID_JSON" | "QUOTA_EXHAUSTED" | "PROVIDER_TIMEOUT" | "PROVIDER_UNAVAILABLE" | "SCHEMA_GUARD" | null;
+  has_grounded_payout?: boolean;
   provider_latency_ms?: number | null;
   comparison?: CompilerComparison | null;
   promise_text_hash: string;
@@ -602,10 +616,15 @@ export interface VerifyEquivalenceResponse {
   created_at_iso: string;
   campaign_id: string;
   compiler_engine_used?: string;
+  compiler_degraded_reason?: "NO_PROVIDER" | "INVALID_JSON" | "QUOTA_EXHAUSTED" | "PROVIDER_TIMEOUT" | "PROVIDER_UNAVAILABLE" | "SCHEMA_GUARD" | null;
   input_source_mode?: "PRESET_CURATED_IR" | "LIVE_TEXT_COMPILER";
   promise_text_hash?: string;
   promise_spec_hash?: string;
   config_spec_hash?: string;
+  has_grounded_payout?: boolean;
+  is_legacy_ungrounded_record?: boolean;
+  recommended_gate_decision?: "PASS" | "REVIEW_REQUIRED" | "BLOCK_RELEASE" | null;
+  recommended_gate_reason_vi?: string;
   promise_spec: CampaignSpec;
   config_spec: CampaignSpec;
   verification: EquivalenceVerificationResult;

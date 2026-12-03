@@ -25,12 +25,17 @@ and `benchmarks/data/eval_metrics.json`.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from app import engine as _engine_pkg
+from app import llm as _llm_pkg
+from app import schema as _schema_pkg
 from app.engine.interpreter import evaluate_campaign
 from app.engine.synthesizer import verify_equivalence
 from app.llm.ambiguity import detect_ambiguities
@@ -437,6 +442,119 @@ def _compute_prf1(tp: int, fp: int, fn: int, tn: int) -> dict[str, float]:
     }
 
 
+def classify_verdict_status(
+    verdict_status: str,
+) -> Literal["COUNTEREXAMPLE_FOUND", "EQUIVALENT_WITHIN_K", "INCONCLUSIVE"]:
+    """Map `EquivalenceVerificationResult.verdict_status` strictly into benchmark buckets.
+
+    Never treats `INCONCLUSIVE_HORIZON_EXCEEDED`, `SOLVER_TIMEOUT_UNKNOWN`, or
+    `INSUFFICIENT_POLICY_COMMITMENT` as a bug detection (`COUNTEREXAMPLE_FOUND`) or
+    as an equivalence proof (`EQUIVALENT_WITHIN_K`).
+    """
+    if verdict_status == "COUNTEREXAMPLE_FOUND":
+        return "COUNTEREXAMPLE_FOUND"
+    if verdict_status == "EQUIVALENT_WITHIN_K":
+        return "EQUIVALENT_WITHIN_K"
+    return "INCONCLUSIVE"
+
+
+def score_verdict_outcomes(
+    outcomes: list[tuple[bool, str, bool]],
+) -> dict[str, object]:
+    """Aggregate `(is_actual_bug, verdict_status, witness_replayed)` tuples honestly.
+
+    Separates decided verdicts (`COUNTEREXAMPLE_FOUND`, `EQUIVALENT_WITHIN_K`) from
+    inconclusive verdicts (timeout, horizon exceeded, insufficient commitment), and keeps
+    explicit denominators so inconclusive outcomes never inflate recall or precision.
+    """
+    tp = fp = fn = tn = 0
+    inconclusive_total = 0
+    inconclusive_on_bug = 0
+    inconclusive_on_equiv = 0
+    exact_witness_replayed = 0
+    status_counts: dict[str, int] = {
+        "COUNTEREXAMPLE_FOUND": 0,
+        "EQUIVALENT_WITHIN_K": 0,
+        "INCONCLUSIVE_HORIZON_EXCEEDED": 0,
+        "SOLVER_TIMEOUT_UNKNOWN": 0,
+        "INSUFFICIENT_POLICY_COMMITMENT": 0,
+    }
+
+    for is_actual_bug, verdict_status, witness_replayed in outcomes:
+        status_counts[verdict_status] = status_counts.get(verdict_status, 0) + 1
+        bucket = classify_verdict_status(verdict_status)
+        if bucket == "INCONCLUSIVE":
+            inconclusive_total += 1
+            if is_actual_bug:
+                inconclusive_on_bug += 1
+            else:
+                inconclusive_on_equiv += 1
+        elif bucket == "COUNTEREXAMPLE_FOUND":
+            if is_actual_bug:
+                tp += 1
+                if witness_replayed:
+                    exact_witness_replayed += 1
+            else:
+                fp += 1
+        else:
+            if is_actual_bug:
+                fn += 1
+            else:
+                tn += 1
+
+    total_cases = len(outcomes)
+    total_actual_bugs = sum(1 for is_bug, _, _ in outcomes if is_bug)
+    total_actual_equiv = total_cases - total_actual_bugs
+    # Conservative end-to-end recall treats unresolved bugs as not detected;
+    # FPR uses all clean configs in denominator so abstentions never mask false blocks.
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall_all_bugs = tp / total_actual_bugs if total_actual_bugs > 0 else 0.0
+    f1 = (
+        2 * precision * recall_all_bugs / (precision + recall_all_bugs)
+        if (precision + recall_all_bugs) > 0
+        else 0.0
+    )
+    fpr_all_clean = fp / total_actual_equiv if total_actual_equiv > 0 else 0.0
+
+    return {
+        "total_cases": total_cases,
+        "total_actual_bug_cases": total_actual_bugs,
+        "total_actual_equiv_cases": total_actual_equiv,
+        "decided_cases": total_cases - inconclusive_total,
+        "inconclusive_cases": inconclusive_total,
+        "inconclusive_on_actual_bug": inconclusive_on_bug,
+        "inconclusive_on_actual_equiv": inconclusive_on_equiv,
+        "discrepancy_detected_count": tp + fp,
+        "true_bug_detected_count": tp,
+        "false_positive_count": fp,
+        "missed_bug_count": fn,
+        "clean_equivalent_within_k_count": tn,
+        "exact_witness_replayed_count": exact_witness_replayed,
+        "verdict_status_counts": status_counts,
+        "precision_pct": round(precision * 100, 2),
+        "recall_pct": round(recall_all_bugs * 100, 2),
+        "f1_pct": round(f1 * 100, 2),
+        "false_positive_rate_pct": round(fpr_all_clean * 100, 2),
+        "oracle_verified_witness_rate_pct": round(
+            (exact_witness_replayed / max(1, tp)) * 100, 2
+        ),
+        "witness_replay_over_all_bugs_pct": round(
+            (exact_witness_replayed / max(1, total_actual_bugs)) * 100, 2
+        ),
+    }
+
+
+def _collect_source_sha256() -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    for pkg in (_engine_pkg, _llm_pkg, _schema_pkg):
+        pkg_dir = Path(pkg.__file__ or "").parent
+        for py in sorted(pkg_dir.glob("*.py")):
+            hashes[f"{pkg.__name__}/{py.name}"] = hashlib.sha256(py.read_bytes()).hexdigest()
+    runner_path = Path(__file__).resolve()
+    hashes["benchmarks/run_eval.py"] = hashlib.sha256(runner_path.read_bytes()).hexdigest()
+    return hashes
+
+
 def run_benchmark_evaluation(
     *, live_llm: bool = False, llm_sample: int = 18
 ) -> dict[str, object]:
@@ -472,9 +590,11 @@ def run_benchmark_evaluation(
     qa_tp = qa_fp = qa_fn = qa_tn = 0
     qa12_tp = qa12_fp = qa12_fn = qa12_tn = 0
     surf_tp = surf_fp = surf_fn = surf_tn = 0
-    gl_tp = gl_fp = gl_fn = gl_tn = 0
-    gl_exact_witness_verified = 0
+    gl_verdict_outcomes: list[tuple[bool, str, bool]] = []
     gl_latencies_ms: list[float] = []
+    bench_max_horizon = 3
+    started_utc = datetime.now(UTC).isoformat()
+    dataset_sha256 = hashlib.sha256(bench_file.read_bytes()).hexdigest()
 
     for r in equiv_and_bug_rows:
         is_actual_bug = not bool(r["expected_is_equivalent"])
@@ -515,28 +635,26 @@ def run_benchmark_evaluation(
         else:
             surf_tn += 1
 
-        # 4. Giữ Lời 2.0 Offline Mode (Deterministic Grammar + Z3 Optimize + Python Oracle)
+        # 4. Giữ Lời 2.0 Offline Mode (Deterministic Grammar + Z3 + Python Oracle)
+        # Count strictly by `verdict_status` — never equate inconclusive with bug detection.
         t0 = time.perf_counter_ns()
         compiled_p = compile_deterministic_vi(text_vi, campaign_id=str(r["case_id"]))
-        ver = verify_equivalence(compiled_p, cfg, max_horizon=3, optimize_timeout_ms=100)
+        ver = verify_equivalence(
+            compiled_p, cfg, max_horizon=bench_max_horizon, optimize_timeout_ms=100
+        )
         elapsed_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
         gl_latencies_ms.append(elapsed_ms)
 
-        gl_pred = not ver.is_equivalent
-        if is_actual_bug and gl_pred:
-            gl_tp += 1
+        witness_replayed = False
+        if ver.verdict_status == "COUNTEREXAMPLE_FOUND":
             w = ver.broken_promise_witness or ver.promo_exploit_witness
             if w is not None:
                 gt_tot = evaluate_campaign(gt_p, w.customer, w.transactions).total_final_reward
                 cf_tot = evaluate_campaign(cfg, w.customer, w.transactions).total_final_reward
-                if gt_tot != cf_tot:
-                    gl_exact_witness_verified += 1
-        elif not is_actual_bug and gl_pred:
-            gl_fp += 1
-        elif is_actual_bug and not gl_pred:
-            gl_fn += 1
-        else:
-            gl_tn += 1
+                witness_replayed = gt_tot != cf_tot
+        gl_verdict_outcomes.append((is_actual_bug, ver.verdict_status, witness_replayed))
+
+    gl_scored = score_verdict_outcomes(gl_verdict_outcomes)
 
     # Ambiguity Detection Evaluation (30 positive ambiguous + 60 explicit clean negative cases)
     clean_equiv_rows = [r for r in rows if r["split"] == "EQUIVALENT"]
@@ -568,6 +686,13 @@ def run_benchmark_evaluation(
     )
 
     metrics = {
+        "started_utc": started_utc,
+        "dataset_file": bench_file.name,
+        "dataset_sha256": dataset_sha256,
+        "source_sha256": _collect_source_sha256(),
+        "max_horizon": bench_max_horizon,
+        "compiler_source": "deterministic-vi-grammar",
+        "model_used": None,
         "dataset_size": len(rows),
         "unique_promise_texts": unique_texts,
         "unique_semantic_pairs": unique_semantic_pairs,
@@ -579,10 +704,7 @@ def run_benchmark_evaluation(
         "scripted_boundary_refund_qa_12cases": _compute_prf1(qa12_tp, qa12_fp, qa12_fn, qa12_tn),
         "surface_lexical_baseline": _compute_prf1(surf_tp, surf_fp, surf_fn, surf_tn),
         "giu_loi_2_deterministic_z3_oracle": {
-            **_compute_prf1(gl_tp, gl_fp, gl_fn, gl_tn),
-            "oracle_verified_witness_rate_pct": round(
-                (gl_exact_witness_verified / max(1, gl_tp)) * 100, 2
-            ),
+            **gl_scored,
             "ambiguity_recall_pct": amb_prf["recall_pct"],
             "ambiguity_precision_pct": amb_prf["precision_pct"],
             "ambiguity_false_positive_rate_pct": amb_prf["false_positive_rate_pct"],
@@ -595,6 +717,11 @@ def run_benchmark_evaluation(
 
     out_json = repo_root / "benchmarks" / "data" / "eval_metrics.json"
     out_json.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    dated_tag = datetime.now(UTC).strftime("%Y%m%d")
+    dated_json = repo_root / "benchmarks" / "data" / f"eval_metrics_{dated_tag}.json"
+    dated_json.write_text(
+        json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
     qa_m = metrics["traditional_qa_3carts"]
     qa12_m = metrics["scripted_boundary_refund_qa_12cases"]
@@ -606,6 +733,8 @@ def run_benchmark_evaluation(
         and isinstance(sf_m, dict)
         and isinstance(gl_m, dict)
     )
+    vs_counts = gl_m["verdict_status_counts"]
+    assert isinstance(vs_counts, dict)
 
     llm_note = (
         f"- **Đối chứng Direct-LLM không có Z3 (`--live-llm`):** Trạng thái `{live_llm_metrics['status']}`"
@@ -624,25 +753,38 @@ def run_benchmark_evaluation(
             "khi có khóa Gemini/OpenAI còn hạn mức để đo đối chứng trực tiếp LLM-only)."
         )
 
-    report_md = f"""# Báo Cáo Thực Nghiệm Đối Chứng Trên `GiữLời-Bench 200` (v2 — Minh Bạch & Không Trùng Lặp)
+    report_md = f"""# Báo Cáo Thực Nghiệm Đối Chứng Trên `GiữLời-Bench 200` (v3 — Đếm Theo `verdict_status`)
 
+- **Dấu vân tay lượt chạy:** UTC `{started_utc}` · `K ≤ {bench_max_horizon}` · Nguồn biên dịch `deterministic-vi-grammar` (không gọi AI ngoài) · `dataset_sha256`: `{dataset_sha256[:16]}…` · Log mới: `benchmarks/data/eval_metrics_{dated_tag}.json`.
 - **Phạm vi & Tính đa dạng bộ dữ liệu (Tự kiểm định mỗi lần chạy):** `{len(rows)}` cặp chiến dịch tiếng Việt tổng hợp có kiểm soát (**`{unique_texts}/{len(rows)}` câu tiếng Việt duy nhất · `{unique_semantic_pairs}/{len(rows)}` cặp ngữ nghĩa `(promise_spec, config_spec)` duy nhất**, `0` bản sao trùng lặp): `60` Tương đương (6 họ) · `60` Lỗi thất hứa (6 họ) · `50` Lỗ hổng rò rỉ (5 họ) · `30` Mơ hồ ngữ nghĩa (6 mẫu).
-- **Khai báo giới hạn trung thực:** Đây là **bộ kiểm thử hồi quy tổng hợp có kiểm soát (controlled synthetic regression suite)** chạy cục bộ ở chế độ **Ngữ pháp tất định + Z3 Optimize + Python Oracle (`0%` lời gọi Neural LLM trong bảng dưới)** nhằm kiểm định tầng suy luận hình thức `Z3` và bộ biên dịch tất định ở phạm vi `K ≤ 3`. Tập này **không thay thế** khảo sát hiện trường có gán nhãn độc lập bởi nhân sự QA/Pháp chế doanh nghiệp.
-- **Độ trễ thực tế:** Con số **`{gl_m['avg_end_to_end_latency_ms']:.2f} ms`** đo riêng đường ống cục bộ `Grammar + Z3 + Oracle`. Khi bật nhánh LLM trực tiếp (`gemini-2.5-flash`) cho câu tiếng Việt tự do ngoài mẫu, độ trễ mạng thực tế là `~2 – 14 giây`. Xem thêm bộ 12 khuyến mãi công khai & câu đối kháng ngoài phân phối tại `benchmarks/real_world_stress_test.py`.
+- **Khai báo giới hạn trung thực:** Đây là **bộ kiểm thử hồi quy tổng hợp có kiểm soát (controlled synthetic regression suite)** chạy cục bộ ở chế độ **Ngữ pháp tất định + Z3 + Python Oracle (`0%` lời gọi Neural LLM trong bảng dưới)** nhằm kiểm định tầng suy luận hình thức `Z3` và bộ biên dịch tất định ở phạm vi `K ≤ {bench_max_horizon}`. Tập này **không thay thế** khảo sát hiện trường có gán nhãn độc lập bởi nhân sự QA/Pháp chế doanh nghiệp.
+- **Độ trễ thực tế:** Con số **`{gl_m['avg_end_to_end_latency_ms']:.2f} ms`** đo riêng đường ống cục bộ `Grammar + Z3 + Oracle`. Khi bật nhánh LLM trực tiếp cho câu tiếng Việt tự do ngoài mẫu, độ trễ mạng thực tế là `~1,5 – 10 giây`.
 {llm_note}
 
-## 1. Bảng Kết Quả So Sánh Định Lượng (170 Ca Kiểm Chứng Tương Đương & Săn Lỗi Ở `K ≤ 3`)
+## 1. Bảng Phân Tách Theo `verdict_status` Trên 170 Ca (Đếm Minh Bạch Với Mẫu Số)
 
-| Phương pháp kiểm chứng | Precision (%) | Recall — Tỷ lệ bắt lỗi (%) | F1 Score (%) | Báo lỗi giả — FPR (%) | Khớp Python Oracle (%) |
+| Chỉ tiêu (theo `verdict_status`) | Số lượng / Mẫu số | Ghi chú |
+|---|---:|---|
+| Có phản ví dụ (`COUNTEREXAMPLE_FOUND`) | **{vs_counts.get('COUNTEREXAMPLE_FOUND', 0)} / {gl_m['total_cases']}** | Phát hiện lệch thật: **{gl_m['true_bug_detected_count']} / {gl_m['total_actual_bug_cases']}** · Báo lệch giả trên ca sạch: **{gl_m['false_positive_count']} / {gl_m['total_actual_equiv_cases']}** |
+| Hóa đơn phản ví dụ tái hiện đúng lỗi trên ground-truth Oracle | **{gl_m['exact_witness_replayed_count']} / {gl_m['total_actual_bug_cases']}** | Trên các ca bắt được lệch: **{gl_m['exact_witness_replayed_count']} / {gl_m['true_bug_detected_count']}** (`{gl_m['oracle_verified_witness_rate_pct']:.2f}%`) |
+| Tương đương trong K (`EQUIVALENT_WITHIN_K`) | **{vs_counts.get('EQUIVALENT_WITHIN_K', 0)} / {gl_m['total_cases']}** | Ca sạch khớp trong K: **{gl_m['clean_equivalent_within_k_count']} / {gl_m['total_actual_equiv_cases']}** · Lọt lỗi: **{gl_m['missed_bug_count']} / {gl_m['total_actual_bug_cases']}** |
+| Chưa kết luận do K chưa đủ (`INCONCLUSIVE_HORIZON_EXCEEDED`) | **{vs_counts.get('INCONCLUSIVE_HORIZON_EXCEEDED', 0)} / {gl_m['total_cases']}** | Không cộng vào bắt lỗi hay tương đương |
+| Chưa kết luận do hết giờ Z3 (`SOLVER_TIMEOUT_UNKNOWN`) | **{vs_counts.get('SOLVER_TIMEOUT_UNKNOWN', 0)} / {gl_m['total_cases']}** | Không cộng vào bắt lỗi hay tương đương |
+| Thiếu cam kết chi trả (`INSUFFICIENT_POLICY_COMMITMENT`) | **{vs_counts.get('INSUFFICIENT_POLICY_COMMITMENT', 0)} / {gl_m['total_cases']}** | Chuyển duyệt thủ công |
+| **Tổng số ca bỏ ngỏ / chưa kết luận** | **{gl_m['inconclusive_cases']} / {gl_m['total_cases']}** | Gồm {gl_m['inconclusive_on_actual_bug']} ca có lỗi và {gl_m['inconclusive_on_actual_equiv']} ca sạch |
+
+## 2. Bảng Kết Quả So Sánh Định Lượng (170 Ca Kiểm Chứng Tương Đương & Săn Lỗi Ở `K ≤ {bench_max_horizon}`)
+
+| Phương pháp kiểm chứng | Precision (%) | Recall — Tỷ lệ bắt lỗi (%) | F1 Score (%) | Báo lỗi giả — FPR (%) | Tái hiện đúng lỗi Oracle (%) |
 |---|---:|---:|---:|---:|---:|
 | **1. Baseline Happy-Path QA (3 giỏ hàng đơn lẻ)** | {qa_m['precision_pct']:.2f}% | {qa_m['recall_pct']:.2f}% | {qa_m['f1_pct']:.2f}% | {qa_m['false_positive_rate_pct']:.2f}% | N/A |
 | **2. Baseline Scripted QA thực tế (12 kịch bản biên/hoàn đơn tĩnh)** | {qa12_m['precision_pct']:.2f}% | {qa12_m['recall_pct']:.2f}% | {qa12_m['f1_pct']:.2f}% | {qa12_m['false_positive_rate_pct']:.2f}% | N/A |
 | **3. Baseline So khớp bề mặt công bằng (Không có Z3)** | {sf_m['precision_pct']:.2f}% | {sf_m['recall_pct']:.2f}% | {sf_m['f1_pct']:.2f}% | {sf_m['false_positive_rate_pct']:.2f}% | N/A |
-| **4. Giữ Lời 2.0 (Deterministic Grammar + Z3 Optimize + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
+| **4. Giữ Lời 2.0 (Deterministic Grammar + Z3 + Python Oracle)** | **{gl_m['precision_pct']:.2f}%** | **{gl_m['recall_pct']:.2f}%** | **{gl_m['f1_pct']:.2f}%** | **{gl_m['false_positive_rate_pct']:.2f}%** | **{gl_m['oracle_verified_witness_rate_pct']:.2f}%** |
 
 > **Nhận xét khách quan về Baseline 2 (Scripted QA 12 ca tĩnh):** Ngay cả khi QA viết sẵn 12 kịch bản kiểm thử biên, hoàn tiền 1 phần/toàn phần và hủy đơn đầu, các tổ hợp lỗi sâu (như chọn đúng phân khúc/khung giờ/loại đơn 1 dưới ngưỡng → đơn 2 vượt ngưỡng trong `FIRST_SUCCESSFUL_TX` vs `FIRST_QUALIFYING`, hoặc sai lệch làm tròn `ROUND_HALF_UP` vs `FLOOR_THOUSAND` trên số tiền lẻ không chia hết cho 1.000đ, hoặc biên phút cuối cùng `end_minute_inclusive=False`) vẫn lọt lưới QA tĩnh — trong khi Z3 tìm ra phản ví dụ chính xác theo từng cặp thể lệ–cấu hình.
 
-## 2. Đánh Giá Hai Chiều Bộ Dò Mơ Hồ (`30` Ca Dương / 6 Mẫu + `60` Ca Âm Đã Ghi Đủ Điều Kiện)
+## 3. Đánh Giá Hai Chiều Bộ Dò Mơ Hồ (`30` Ca Dương / 6 Mẫu + `60` Ca Âm Đã Ghi Đủ Điều Kiện)
 - **Recall trên 30 ca mơ hồ (`AMBIGUOUS`):** **`{gl_m['ambiguity_recall_pct']:.2f}%`** (`{amb_tp}/{len(ambiguous_rows)}` ca).
 - **Precision trên tổng `90` ca âm + dương:** **`{gl_m['ambiguity_precision_pct']:.2f}%`**.
 - **Tỷ lệ báo động giả trên 60 ca đã ghi đủ điều kiện (`FPR`):** **`{gl_m['ambiguity_false_positive_rate_pct']:.2f}%`** (`{amb_fp}/{len(clean_equiv_rows)}` ca).

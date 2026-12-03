@@ -183,6 +183,50 @@ class CoverageTier(StrEnum):
     UNMODELED = "UNMODELED"
 
 
+FieldValueOrigin = Literal[
+    "EXTRACTED_FROM_TEXT",
+    "USER_CONFIRMED",
+    "TECHNICAL_DEFAULT",
+    "UNMODELED",
+]
+
+CompilationDegradedReason = Literal[
+    "NO_PROVIDER",
+    "INVALID_JSON",
+    "QUOTA_EXHAUSTED",
+    "PROVIDER_TIMEOUT",
+    "PROVIDER_UNAVAILABLE",
+    "SCHEMA_GUARD",
+]
+
+
+class FieldGroundingItem(BaseModel):
+    """Provenance record distinguishing extracted, user-confirmed, default, and unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field_path: str = Field(
+        description=(
+            "Đường dẫn trường trong CampaignSpec "
+            "(ví dụ reward.fixed_amount, eligibility.min_amount)."
+        )
+    )
+    origin: FieldValueOrigin = Field(
+        description=(
+            "Nguồn gốc giá trị: EXTRACTED_FROM_TEXT / USER_CONFIRMED / "
+            "TECHNICAL_DEFAULT / UNMODELED."
+        )
+    )
+    clause_id: str | None = Field(
+        default=None,
+        description="Mã mệnh đề nguồn trong clause_coverage nếu trích từ văn bản.",
+    )
+    source_excerpt: str | None = Field(
+        default=None,
+        description="Đoạn trích nguyên văn tiếng Việt làm căn cứ cho giá trị này.",
+    )
+
+
 class DiscrepancyRiskType(StrEnum):
     """Business & security classification when Promise != System Configuration."""
 
@@ -757,6 +801,13 @@ class CampaignSpec(BaseModel):
         default=False,
         description="Bộ quy tắc dự phòng đã được dùng khi AI không phản hồi. Cần người duyệt.",
     )
+    compilation_degraded_reason: CompilationDegradedReason | None = Field(
+        default=None,
+        description=(
+            "Nguyên nhân cụ thể khi phải chuyển sang quy tắc dự phòng "
+            "(hết quota, JSON lỗi, timeout, thiếu provider)."
+        ),
+    )
 
     campaign_id: str = Field(
         default="camp-default",
@@ -795,6 +846,20 @@ class CampaignSpec(BaseModel):
     unmodeled_clauses: list[str] = Field(
         default_factory=list,
         description="Các điều khoản mở nằm ngoài phạm vi cấu hình toán học.",
+    )
+    field_grounding: list[FieldGroundingItem] = Field(
+        default_factory=list,
+        description=(
+            "Căn cứ nguồn gốc từng trường (trích từ văn bản / người dùng xác nhận / "
+            "mặc định kỹ thuật / ngoài mô hình)."
+        ),
+    )
+    promise_scope_max_amount_exclusive: Annotated[int | None, Field(ge=1, le=100_000_000)] = Field(
+        default=None,
+        description=(
+            "Giới hạn trên loại trừ khi thể lệ chỉ cam kết cho đơn dưới mức này "
+            "(ví dụ 'Đơn dưới 100.000đ được hoàn 0đ')."
+        ),
     )
 
     @field_validator("campaign_name")
@@ -868,6 +933,7 @@ class EquivalenceVerificationResult(BaseModel):
         "COUNTEREXAMPLE_FOUND",
         "INCONCLUSIVE_HORIZON_EXCEEDED",
         "SOLVER_TIMEOUT_UNKNOWN",
+        "INSUFFICIENT_POLICY_COMMITMENT",
     ] = "EQUIVALENT_WITHIN_K"
     horizon_sufficient_for_caps: bool = True
     required_min_horizon: int = Field(default=1, ge=1)

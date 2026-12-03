@@ -1,6 +1,25 @@
 # Đánh giá 25 đoạn thể lệ khuyến mãi công khai
 
-## Kiểm tra lại sau bản vá tiền và điều kiện tiếng Việt
+## Lượt kiểm tra lại ngày 02/12/2026 (sau sửa tách phạm vi VN23 & lọc đầu vào thiếu cam kết)
+
+Lượt chạy ngày **02/12/2026** (UTC `2026-12-02T12:54` – `13:11`) giữ nguyên **100% nhãn và dữ liệu gốc** (`input_sha256: f2e0f5d97489635e5e3efac7e30af685e19e20c6fbf09c8e343a3a7bad4d0c90`, `K = 4`) và lưu log mới riêng, giữ nguyên toàn bộ các log lịch sử ngày 30/11 và 01/12/2026.
+
+- **Khắc phục VN23 (`per_tx_cap: 50.000đ → 500.000đ`):** Ở phiên bản trước, bộ lọc ưu tiên mềm ép `category == ECOMMERCE` và `gross_amount <= 300.000đ` khiến Z3 chọn hóa đơn TMĐT 300k thay vì hóa đơn siêu thị >500k. Sau khi bổ sung ưu tiên giao phạm vi chung (tổng quát cho mọi danh mục/nguồn tiền/phân khúc, không hardcode VN23), **cả hai luồng Grammar và Live Gemini đều tái hiện đúng lỗi trần VN23 (`witness_replays_mutation: true`)**; kiểm thử đối chứng `400.000đ → 40.000đ/40.000đ` và `600.000đ → 50.000đ/60.000đ` đạt trong `backend/tests/test_p0_acceptance_and_grounding.py`.
+
+| Luồng (02/12/2026, K = 4) | Nguồn thực tế | Phát hiện lệch (`COUNTEREXAMPLE`) | Hóa đơn khớp đúng lỗi gài | Ca bỏ ngỏ (`INSUFFICIENT`) | Bắt ngoài mô hình | Cờ ngoài mô hình ca đối chứng | Câu hỏi ca mơ hồ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Grammar (mới 02/12)** | 25/25 `deterministic-vi-grammar` | **25/25** | **25/25** (gồm VN23) | **0/25** | 20/20 | 0/5 | 20/23 |
+| **Live AI (mới 02/12)** | 10 `gemini-3.5-flash-lite` + 15 `gemini-3.1-flash-lite` (`0` fallback) | **23/25** | **23/25** (gồm VN23) | **2/25** (VN04, VN19) | 20/20 | 3/5 | 19/23 |
+
+- **Đo độ trễ & token lượt Live AI 02/12/2026 (`25/25` gọi provider thật, `0` fallback):**
+  - Tổng lời gọi provider: **`27` lượt** (trung bình `1,08` lượt/ca) · Tổng token: **`158.714` tokens** (`147.232` prompt + `11.482` completion; trung bình `~6.349` tokens/ca).
+  - Độ trễ provider P50 / P95 (`n = 25`): **`2.830,83 / 5.902,45 ms`** · Toàn biên dịch P50 / P95: **`3.104,7 / 5.907,4 ms`** · Bộ giải Z3 P50 / P95: **`36,8 / 104,6 ms`**.
+  - Riêng **VN23** trên Live AI: chạy `gemini:gemini-3.5-flash-lite` (`1.999,21 ms`, `6.495` tokens, `0` retry, `verify_ms = 78,7 ms`), `witness_replays_mutation = true`.
+  - Hai ca **VN04** và **VN19** ở lượt Live AI 02/12 chuyển sang trạng thái bảo thủ `INSUFFICIENT_POLICY_COMMITMENT` (`REVIEW_REQUIRED`) do model gắn toàn bộ mệnh đề vào `UNMODELED` kèm `has_explicit_payout_commitment=false`; không có báo lệch sai hay bỏ lọt `PASS` sai.
+- **Lưu ý mẫu số tỷ lệ chặn nhầm:** Tập 25 này có `5` ca đối chứng cho nhãn **ngoài mô hình**, nhưng cả `25/25` cấu hình đều có lỗi gài sẵn nên **không dùng để đo tỷ lệ chặn nhầm trên cấu hình sạch**. Tỷ lệ chặn nhầm trên cấu hình sạch và đầu vào phi nghiệp vụ được đo riêng trên tập holdout mới [HOLDOUT_AI_VALUE_REPORT.md](HOLDOUT_AI_VALUE_REPORT.md).
+- **Log mới ngày 02/12/2026 (lưu tách biệt với log lịch sử):** [Log Grammar 02/12](grammar_20261202.json) · [Log Live AI 02/12](live_20261202.json)
+
+## Kiểm tra lại ngày 01/12/2026 (lịch sử)
 
 Lượt cuối ngày **01/12/2026** dùng cùng 25 đoạn và K=4, sau khi bổ sung số tiền viết liền, điều kiện ngoài phạm vi viết không dấu và cửa sổ trượt đảo thứ tự. Hai log có cùng dấu vân tay nguồn. Cả hai luồng tái hiện đúng **25/25** sai lệch cài sẵn.
 

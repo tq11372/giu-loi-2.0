@@ -375,7 +375,7 @@ def test_c2_api_key_auth_and_ci_gate_audit_persistence(monkeypatch) -> None:  # 
                 payload = {
                     "promise_spec": spec,
                     "candidate_config_spec": spec,
-                    "reviewer_id": "ops.reviewer@momo.vn",
+                    "reviewer_id": "ops.reviewer@example.org",
                 }
                 r_unauth = client.post("/api/v1/campaigns/sec_camp/ci-gate", json=payload)
                 assert r_unauth.status_code == 401
@@ -393,7 +393,7 @@ def test_c2_api_key_auth_and_ci_gate_audit_persistence(monkeypatch) -> None:  # 
                 with app.state.db_manager._session_factory() as db:
                     rows = db.query(CiGateAuditRecord).all()
                     assert len(rows) == 1
-                    assert rows[0].reviewer_id == "ops.reviewer@momo.vn"
+                    assert rows[0].reviewer_id == "ops.reviewer@example.org"
                     assert rows[0].audit_id == body["audit_id"]
         finally:
             app.state.db_manager.engine.dispose()
@@ -630,16 +630,16 @@ def test_e3_jwt_rbac_multi_tenancy_and_security_headers() -> None:
 
     secret = "unit-test-jwt-secret-2026"
     tok_viewer = issue_hs256_token(
-        secret=secret, user_id="viewer@momo.vn", tenant_id="bu_alpha", role=UserRole.VIEWER
+        secret=secret, user_id="viewer@example.org", tenant_id="bu_alpha", role=UserRole.VIEWER
     )
     tok_mkt = issue_hs256_token(
-        secret=secret, user_id="mkt@momo.vn", tenant_id="bu_alpha", role=UserRole.MARKETING
+        secret=secret, user_id="mkt@example.org", tenant_id="bu_alpha", role=UserRole.MARKETING
     )
     tok_approver_a = issue_hs256_token(
-        secret=secret, user_id="lead.a@momo.vn", tenant_id="bu_alpha", role=UserRole.APPROVER
+        secret=secret, user_id="lead.a@example.org", tenant_id="bu_alpha", role=UserRole.APPROVER
     )
     tok_approver_b = issue_hs256_token(
-        secret=secret, user_id="lead.b@momo.vn", tenant_id="bu_beta", role=UserRole.APPROVER
+        secret=secret, user_id="lead.b@example.org", tenant_id="bu_beta", role=UserRole.APPROVER
     )
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -686,13 +686,13 @@ def test_e3_jwt_rbac_multi_tenancy_and_security_headers() -> None:
                     json={
                         "promise_spec": spec,
                         "candidate_config_spec": spec,
-                        "reviewer_id": "spoofed.ceo@momo.vn",
+                        "reviewer_id": "spoofed.ceo@example.org",
                     },
                     headers={"Authorization": f"Bearer {tok_approver_a}"},
                 )
                 assert r_a_ci.status_code == 200
                 assert r_a_ci.json()["tenant_id"] == "bu_alpha"
-                assert r_a_ci.json()["verified_reviewer"] == "lead.a@momo.vn (APPROVER)"
+                assert r_a_ci.json()["verified_reviewer"] == "lead.a@example.org (APPROVER)"
 
                 # Tenant isolation: bu_beta CANNOT read bu_alpha's permalink run (404)!
                 r_cross = client.get(

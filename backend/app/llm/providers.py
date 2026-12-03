@@ -30,6 +30,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.api.state_store import SharedKeyValueStore
+from app.schema.promo_ir import CompilationDegradedReason
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -37,14 +38,32 @@ DEFAULT_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
 
 class _StructuredResponse(str):
-    """JSON text with the upstream model identifier when the API supplies one."""
+    """JSON text with the upstream model identifier and optional token telemetry."""
 
     model: str
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
 
-    def __new__(cls, value: str, model: object) -> Self:
+    def __new__(
+        cls,
+        value: str,
+        model: object,
+        *,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
+        total_tokens: int | None = None,
+    ) -> Self:
         response = super().__new__(cls, value)
         response.model = model.strip().removeprefix("models/") if isinstance(model, str) else ""
+        response.prompt_tokens = prompt_tokens
+        response.completion_tokens = completion_tokens
+        response.total_tokens = total_tokens
         return response
+
+
+def _int_or_none(val: object) -> int | None:
+    return val if isinstance(val, int) and not isinstance(val, bool) and val >= 0 else None
 
 
 def resolved_provider_name(configured_name: str, response: str) -> str:
@@ -60,6 +79,12 @@ class ProviderRequest:
     tenant_id: str
     allow_call: Callable[[], bool]
     provider_latency_ms: float | None = None
+    live_calls_made: int = 0
+    repair_retries: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    last_error_kind: CompilationDegradedReason | None = None
 
 
 DEFAULT_OPENAI_MODELS: tuple[str, ...] = (
@@ -96,9 +121,21 @@ load_dotenv_if_present()
 class LLMProviderError(RuntimeError):
     """Raised when an LLM provider fails network, quota, or structured-schema validation."""
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_kind: CompilationDegradedReason | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        if error_kind is not None:
+            self.error_kind: CompilationDegradedReason = error_kind
+        elif status_code == 429:
+            self.error_kind = "QUOTA_EXHAUSTED"
+        else:
+            self.error_kind = "PROVIDER_UNAVAILABLE"
 
 
 class StructuredLLMProvider(Protocol):
@@ -251,6 +288,10 @@ class GeminiStructuredProvider:
                     headers={"x-goog-api-key": self._api_key, "Content-Type": "application/json"},
                     json=payload,
                 )
+        except httpx.TimeoutException as exc:
+            raise LLMProviderError(
+                f"Gemini HTTP timeout error: {exc}", error_kind="PROVIDER_TIMEOUT"
+            ) from exc
         except httpx.HTTPError as exc:
             raise LLMProviderError(f"Gemini HTTP transport error: {exc}") from exc
 
@@ -264,8 +305,18 @@ class GeminiStructuredProvider:
         try:
             text = _extract_gemini_parts_text(data)
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMProviderError(f"Unexpected Gemini response structure: {data}") from exc
-        return _StructuredResponse(_extract_json_object(text), data.get("modelVersion"))
+            raise LLMProviderError(
+                f"Unexpected Gemini response structure: {data}", error_kind="INVALID_JSON"
+            ) from exc
+        usage = data.get("usageMetadata") if isinstance(data, dict) else None
+        usage_d = usage if isinstance(usage, dict) else {}
+        return _StructuredResponse(
+            _extract_json_object(text),
+            data.get("modelVersion"),
+            prompt_tokens=_int_or_none(usage_d.get("promptTokenCount")),
+            completion_tokens=_int_or_none(usage_d.get("candidatesTokenCount")),
+            total_tokens=_int_or_none(usage_d.get("totalTokenCount")),
+        )
 
     def generate_vision_json(
         self,
@@ -378,6 +429,10 @@ class OpenAIStructuredProvider:
                     },
                     json=payload,
                 )
+        except httpx.TimeoutException as exc:
+            raise LLMProviderError(
+                f"OpenAI HTTP timeout error: {exc}", error_kind="PROVIDER_TIMEOUT"
+            ) from exc
         except httpx.HTTPError as exc:
             raise LLMProviderError(f"OpenAI HTTP transport error: {exc}") from exc
 
@@ -391,8 +446,18 @@ class OpenAIStructuredProvider:
         try:
             text: str = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMProviderError(f"Unexpected OpenAI response structure: {data}") from exc
-        return _StructuredResponse(_extract_json_object(text), data.get("model"))
+            raise LLMProviderError(
+                f"Unexpected OpenAI response structure: {data}", error_kind="INVALID_JSON"
+            ) from exc
+        usage = data.get("usage") if isinstance(data, dict) else None
+        usage_d = usage if isinstance(usage, dict) else {}
+        return _StructuredResponse(
+            _extract_json_object(text),
+            data.get("model"),
+            prompt_tokens=_int_or_none(usage_d.get("prompt_tokens")),
+            completion_tokens=_int_or_none(usage_d.get("completion_tokens")),
+            total_tokens=_int_or_none(usage_d.get("total_tokens")),
+        )
 
 
 class FailoverStructuredLLMClient:
@@ -434,7 +499,10 @@ class FailoverStructuredLLMClient:
     def reserve_live_call(self) -> None:
         scope = self.current_request
         if scope is not None and not scope.allow_call():
-            raise LLMProviderError("Tenant AI quota exhausted")
+            scope.last_error_kind = "QUOTA_EXHAUSTED"
+            raise LLMProviderError(
+                "Tenant AI quota exhausted", status_code=429, error_kind="QUOTA_EXHAUSTED"
+            )
 
     def attach_shared_store(self, store: SharedKeyValueStore) -> None:
         """Attach an optional Redis-backed `SharedKeyValueStore` for cross-worker caching & cooldown."""
@@ -550,7 +618,11 @@ class FailoverStructuredLLMClient:
     ) -> tuple[TModel, str]:
         """Generate and strictly validate `response_model`, returning `(instance, provider_name)`."""
         if not self.providers:
-            raise LLMProviderError("No live StructuredLLMProvider configured.")
+            if self.current_request is not None:
+                self.current_request.last_error_kind = "NO_PROVIDER"
+            raise LLMProviderError(
+                "No live StructuredLLMProvider configured.", error_kind="NO_PROVIDER"
+            )
 
         schema = response_model.model_json_schema()
         cache_key = hashlib.sha256(
@@ -580,12 +652,17 @@ class FailoverStructuredLLMClient:
                 return response_model.model_validate_json(payload), f"cache:{source}"
 
         errors_log: list[str] = []
+        observed_kinds: list[CompilationDegradedReason] = []
 
         for provider in self.ordered_active_providers():
             active_prompt = user_prompt
             for attempt in range(self.max_self_repair_turns + 1):
                 self.reserve_live_call()
                 started = time.perf_counter()
+                if self.current_request is not None:
+                    self.current_request.live_calls_made += 1
+                    if attempt > 0:
+                        self.current_request.repair_retries += 1
                 try:
                     raw_json = provider.generate_json(
                         system_prompt=system_prompt,
@@ -598,6 +675,10 @@ class FailoverStructuredLLMClient:
                     source = resolved_provider_name(provider.provider_name, raw_json)
                     if self.current_request is not None:
                         self.current_request.provider_latency_ms = provider_ms
+                        if isinstance(raw_json, _StructuredResponse):
+                            self.current_request.prompt_tokens = raw_json.prompt_tokens
+                            self.current_request.completion_tokens = raw_json.completion_tokens
+                            self.current_request.total_tokens = raw_json.total_tokens
                     canonical_json = validated.model_dump_json()
                     if self._shared_store is not None and self._shared_store.is_redis:
                         self._shared_store.set_json(
@@ -611,6 +692,7 @@ class FailoverStructuredLLMClient:
                     return validated, source
                 except ValidationError as val_exc:
                     err_msg = str(val_exc)
+                    observed_kinds.append("INVALID_JSON")
                     errors_log.append(
                         f"[{provider.provider_name} attempt {attempt + 1} ValidationError]: {err_msg}"
                     )
@@ -625,15 +707,37 @@ class FailoverStructuredLLMClient:
                         break
                 except LLMProviderError as prov_exc:
                     self.mark_provider_cooldown(provider.provider_name, prov_exc.status_code)
+                    observed_kinds.append(prov_exc.error_kind)
                     errors_log.append(f"[{provider.provider_name}]: {prov_exc}")
                     break
                 except Exception as prov_exc:
+                    kind: CompilationDegradedReason = (
+                        "PROVIDER_TIMEOUT"
+                        if isinstance(prov_exc, TimeoutError)
+                        else "PROVIDER_UNAVAILABLE"
+                    )
+                    observed_kinds.append(kind)
                     errors_log.append(f"[{provider.provider_name} transport/API error]: {prov_exc}")
                     break
 
+        final_kind: CompilationDegradedReason = "PROVIDER_UNAVAILABLE"
+        if observed_kinds:
+            for preferred in (
+                "INVALID_JSON",
+                "QUOTA_EXHAUSTED",
+                "PROVIDER_TIMEOUT",
+                "PROVIDER_UNAVAILABLE",
+            ):
+                if preferred in observed_kinds:
+                    final_kind = preferred
+                    break
+        if self.current_request is not None:
+            self.current_request.last_error_kind = final_kind
         raise LLMProviderError(
             "All configured LLM providers failed after self-repair & multi-model failover: "
-            + " | ".join(errors_log[:6])
+            + " | ".join(errors_log[:6]),
+            status_code=429 if final_kind == "QUOTA_EXHAUSTED" else None,
+            error_kind=final_kind,
         )
 
     def get_cached_vision_json(self, cache_key: str) -> str | None:

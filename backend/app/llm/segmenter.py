@@ -58,7 +58,8 @@ _EXTERNAL_SCOPE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             rf"\b{_FOLDED_COUNT}\s+(?:hoa don|don hang|khach(?: hang)?|nguoi|suat)"
-            r"\s+(?:thanh toan\s+)?(?:som nhat|dau tien moi ngay)"
+            r"\s+(?:thanh toan\s+)?(?:som nhat|dau tien\s+(?:moi|trong)\s+(?:ngay|toi|sang|trua|chieu|dem|tuan|thang|dot))"
+            rf"|\b{_FOLDED_COUNT}\s+(?:khach(?: hang)?|nguoi|suat)\s+(?:thanh toan\s+)?dau tien\b"
         ),
         "Ưu đãi phụ thuộc thứ tự thanh toán của nhiều khách.",
     ),

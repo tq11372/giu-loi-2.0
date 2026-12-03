@@ -66,6 +66,28 @@ def simulate_blast_radius(
     """Compute financial burn rate & CSKH ticket surge from Z3 verification witnesses."""
     params = assumptions or BlastRadiusAssumptions()
 
+    if verification.verdict_status == "INSUFFICIENT_POLICY_COMMITMENT":
+        return BlastRadiusReport(
+            severity="SEV-2_HIGH_RISK",
+            release_recommendation="HOLD_FOR_PATCH",
+            assumptions=params,
+            per_witness_overpay_vnd=0,
+            per_witness_underpay_vnd=0,
+            estimated_hourly_budget_leak_vnd=0,
+            minutes_to_drain_budget=None,
+            affected_users_per_hour=0,
+            estimated_cskh_tickets_per_day=0,
+            estimated_cskh_ops_cost_per_day_vnd=0,
+            executive_headline_vi=(
+                "CHƯA ĐỦ CĂN CỨ ĐỐI CHIẾU: Văn bản chưa nêu cam kết chi trả cụ thể "
+                "nên không tính con số thiệt hại hay rò rỉ ngân sách."
+            ),
+            breakdown_notes_vi=[
+                verification.soundness_notice_vi
+                or "Vui lòng bổ sung điều kiện ưu đãi có mức hoàn/giảm cụ thể trước khi đối chiếu.",
+            ],
+        )
+
     if verification.verdict_status in (
         "INCONCLUSIVE_HORIZON_EXCEEDED",
         "SOLVER_TIMEOUT_UNKNOWN",

@@ -14,7 +14,11 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.synthesizer import verify_equivalence
-from app.llm.compiler import compile_deterministic_vi, has_unresolved_source_conflict
+from app.llm.compiler import (
+    compile_deterministic_vi,
+    has_grounded_payout_commitment,
+    has_unresolved_source_conflict,
+)
 from app.llm.segmenter import recheck_source_scope
 from app.schema.promo_ir import (
     ALL_CATEGORIES,
@@ -362,6 +366,22 @@ def generate_verified_dual_patch(
         or any(cl.tier != CoverageTier.FORMALIZED for cl in reviewed_source.clause_coverage)
     )
 
+    if ver.verdict_status == "INSUFFICIENT_POLICY_COMMITMENT" or not has_grounded_payout_commitment(
+        promise_spec
+    ):
+        return DualPatchProposal(
+            executive_summary_vi=(
+                "Văn bản chưa chứa cam kết chi trả / ưu đãi cụ thể nên hệ thống không đưa ra "
+                "bản vá chi trả hay con số thiệt hại. Vui lòng nhập bổ sung thể lệ rồi kiểm tra lại."
+            ),
+            field_diffs=[],
+            patched_config_spec=config_spec.model_copy(deep=True),
+            config_patch_verified_equivalent=False,
+            rewritten_promise_text_vi=promise_spec.source_text or "",
+            patched_promise_spec=reviewed_source.model_copy(deep=True),
+            promise_patch_verified_equivalent=False,
+        )
+
     if ver.is_equivalent:
         return DualPatchProposal(
             executive_summary_vi=ver.soundness_notice_vi
@@ -390,14 +410,30 @@ def generate_verified_dual_patch(
         story_parts.append(ver.soundness_notice_vi)
 
     # Option 1: Patch Config to match Promise's formal rules
-    patched_config = config_spec.model_copy(
-        deep=True,
-        update={
-            "eligibility": promise_spec.eligibility.model_copy(deep=True),
-            "reward": promise_spec.reward.model_copy(deep=True),
-            "caps_and_lifecycle": promise_spec.caps_and_lifecycle.model_copy(deep=True),
-        },
-    )
+    if promise_spec.promise_scope_max_amount_exclusive is not None:
+        patched_elig = config_spec.eligibility.model_copy(
+            deep=True,
+            update={
+                "min_amount": max(
+                    config_spec.eligibility.min_amount,
+                    promise_spec.promise_scope_max_amount_exclusive,
+                ),
+                "threshold_op": ComparisonOp.GTE,
+            },
+        )
+        patched_config = config_spec.model_copy(
+            deep=True,
+            update={"eligibility": patched_elig},
+        )
+    else:
+        patched_config = config_spec.model_copy(
+            deep=True,
+            update={
+                "eligibility": promise_spec.eligibility.model_copy(deep=True),
+                "reward": promise_spec.reward.model_copy(deep=True),
+                "caps_and_lifecycle": promise_spec.caps_and_lifecycle.model_copy(deep=True),
+            },
+        )
     check_horizon = max(max_horizon, min(6, ver.required_min_horizon))
     recheck_config = verify_equivalence(
         promise_spec=promise_spec, config_spec=patched_config, max_horizon=check_horizon

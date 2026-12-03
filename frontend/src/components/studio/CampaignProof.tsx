@@ -8,6 +8,7 @@ interface CampaignProofProps {
   loadingStage?: "READING" | "SOLVING" | "CHECKING";
   hasUnsavedEdits: boolean;
   unresolvedCount: number;
+  isInputEmpty?: boolean;
   onRunVerification: () => void;
   onTryAiSample: () => void;
   canRun: boolean;
@@ -24,6 +25,7 @@ export function CampaignProof({
   loadingStage = "SOLVING",
   hasUnsavedEdits,
   unresolvedCount,
+  isInputEmpty = false,
   onRunVerification,
   onTryAiSample,
   canRun,
@@ -84,6 +86,29 @@ export function CampaignProof({
     );
   }
 
+  if (isInputEmpty) {
+    return (
+      <div className="surface-card p-6">
+        <h2 className="text-base font-semibold text-[#0F172A]">
+          Chưa có nội dung thể lệ để đối chiếu
+        </h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+          Nhập thể lệ khuyến mãi bằng tiếng Việt ở cột bên trái (tối thiểu 5 ký tự), chọn một kịch bản mẫu ở thanh trên, hoặc thử nhanh câu không dấu bằng AI.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onTryAiSample}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#111827] px-4 text-xs font-semibold text-white transition hover:bg-[#1F2937]"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#F472B6]" />
+            Thử câu không dấu bằng AI
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (hasUnsavedEdits) {
     return (
       <div
@@ -97,10 +122,10 @@ export function CampaignProof({
             </span>
             <div>
               <h2 className="text-[15px] font-semibold text-[#0F172A]">
-                Thể lệ hoặc cấu hình đã thay đổi
+                Thể lệ, cấu hình hoặc phạm vi kiểm tra đã thay đổi
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#B45309]">
-                Phán quyết và kết quả CI cũ đã được vô hiệu hóa để tránh phát hành nhầm bản cũ. Bấm kiểm tra lại để cập nhật bằng chứng mới.
+                Kết quả đối chiếu và quyết định phát hành cũ đã bị vô hiệu hóa để tránh dùng nhầm kết luận của phiên bản trước. Bấm kiểm tra lại để cập nhật bằng chứng mới.
               </p>
             </div>
           </div>
@@ -131,7 +156,7 @@ export function CampaignProof({
               Còn {unresolvedCount} điều kiện mơ hồ cần chốt trước khi đối chiếu
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#475569]">
-              Chọn Phương án A hoặc B ở cột Thể lệ bên trái để khóa cách hiểu thống nhất giữa Marketing và Kỹ thuật, sau đó bấm <strong>Kiểm tra ngay</strong>.
+              Chọn Cách A hoặc Cách B ở cột Thể lệ bên trái để khóa cách hiểu thống nhất giữa Marketing và Kỹ thuật, sau đó bấm <strong>Kiểm tra ngay</strong>.
             </p>
           </div>
         </div>
@@ -145,7 +170,7 @@ export function CampaignProof({
         Sẵn sàng đối chiếu thể lệ và cấu hình
       </h2>
       <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
-        Bấm <strong>Kiểm tra ngay</strong> để tìm chuỗi giao dịch gây lệch tiền (nếu có) và nhận đề xuất vá trước khi phát hành.
+        Bấm <strong>Kiểm tra ngay</strong> để tìm hóa đơn gây lệch tiền (nếu có) và nhận đề xuất vá trước khi phát hành.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
         <button

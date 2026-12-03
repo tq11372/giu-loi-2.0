@@ -87,6 +87,9 @@ from app.llm.backtranslator import build_roundtrip_backtranslation, render_plain
 from app.llm.compiler import (
     VietnamesePromoCompiler,
     compile_deterministic_vi,
+    describe_degraded_reason_vi,
+    has_grounded_payout_commitment,
+    has_unrepresentable_or_contradictory_formula,
     has_unresolved_source_conflict,
 )
 from app.llm.legacy_adapter import (
@@ -155,6 +158,133 @@ def get_db_session(request: Request) -> Generator[Session]:
 
 
 DbSession = Annotated[Session, Depends(get_db_session)]
+
+
+def _witness_invalidated_by_unmodeled_user_exclusion(
+    p_spec: CampaignSpec, ver: EquivalenceVerificationResult
+) -> bool:
+    """Return True if an unmodeled 'existing users only' clause invalidates all witnesses."""
+    src = (p_spec.source_text or "").lower()
+    excludes_new_users = bool(
+        (
+            "chỉ áp dụng cho khách cũ" in src
+            or "chỉ dành cho khách cũ" in src
+            or "chỉ áp dụng cho khách hàng cũ" in src
+            or "chỉ dành cho khách hàng cũ" in src
+            or "chỉ áp dụng khách cũ" in src
+            or "chỉ áp dụng cho khách hiện hữu" in src
+            or "không áp dụng cho khách hàng mới" in src
+            or "không áp dụng cho khách mới" in src
+            or "loại trừ khách hàng mới" in src
+            or "loại trừ bạn mới" in src
+        )
+        and any(cl.tier == CoverageTier.UNMODELED for cl in p_spec.clause_coverage)
+    )
+    if not excludes_new_users:
+        return False
+    witnesses = [
+        w for w in (ver.broken_promise_witness, ver.promo_exploit_witness) if w is not None
+    ]
+    return bool(witnesses) and all(w.customer.is_new_user for w in witnesses)
+
+
+def evaluate_release_gate(
+    *,
+    p_spec: CampaignSpec,
+    c_spec: CampaignSpec,
+    ver: EquivalenceVerificationResult,
+    passed_cnt: int,
+    failed_cnt: int,
+    total_reg_cnt: int,
+    has_unmodeled: bool,
+    has_ambiguous: bool,
+    acknowledged_unmodeled_clauses: bool,
+) -> tuple[Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"], str]:
+    """Single source of truth for release gate decisions across Verify, Runs, and CI Gate."""
+    grounded_payout = has_grounded_payout_commitment(p_spec)
+    is_degraded = p_spec.compilation_degraded or c_spec.compilation_degraded
+    degraded_reason = p_spec.compilation_degraded_reason or c_spec.compilation_degraded_reason
+    degraded_desc = describe_degraded_reason_vi(degraded_reason)
+
+    if failed_cnt > 0:
+        reason = (
+            f"CHẶN PHÁT HÀNH: Cấu hình trượt {failed_cnt}/{total_reg_cnt} "
+            "bài test hồi quy đã xác nhận."
+        )
+        if ver.verdict_status == "COUNTEREXAMPLE_FOUND":
+            reason += " Đồng thời phát hiện phản ví dụ lệch tiền trên cấu hình hiện tại."
+        if is_degraded:
+            reason += f" (Lưu ý: {degraded_desc}.)"
+        return "BLOCK_RELEASE", reason
+
+    if not grounded_payout or ver.verdict_status == "INSUFFICIENT_POLICY_COMMITMENT":
+        reason = (
+            "CẦN BỔ SUNG THỂ LỆ / DUYỆT THỦ CÔNG: Văn bản hiện chưa chứa cam kết chi trả "
+            "cụ thể (lời chúc, hướng dẫn thủ tục hoặc thiếu mức hoàn/giảm) để đối chiếu với "
+            "cấu hình mặc định. Không tự chặn phát hành hay ước tính thiệt hại."
+        )
+        if is_degraded:
+            reason += f" (Nguồn xử lý: {degraded_desc}.)"
+        return "REVIEW_REQUIRED", reason
+
+    if has_unrepresentable_or_contradictory_formula(p_spec):
+        reason = (
+            "CẦN DUYỆT THỦ CÔNG: Văn bản chứa mâu thuẫn nội tại hoặc công thức ưu đãi "
+            "chưa biểu diễn rõ ràng trong PromoIR — cần Marketing/Pháp chế chốt trước khi phát hành."
+        )
+        if is_degraded:
+            reason += f" (Nguồn xử lý: {degraded_desc}.)"
+        return "REVIEW_REQUIRED", reason
+
+    if ver.verdict_status == "COUNTEREXAMPLE_FOUND":
+        if _witness_invalidated_by_unmodeled_user_exclusion(p_spec, ver):
+            return (
+                "REVIEW_REQUIRED",
+                "CẦN DUYỆT THỦ CÔNG: Điều khoản ngoài mô hình về đối tượng khách hàng có thể "
+                "làm thay đổi quyền hưởng ưu đãi của giao dịch mẫu — cần người duyệt xác minh thủ công.",
+            )
+        reason = (
+            "CHẶN PHÁT HÀNH: Đã chứng minh phản ví dụ lệch tiền độc lập với điều khoản "
+            "ngoài mô hình; đồng thời vẫn còn điều khoản ngoài mô hình cần rà soát."
+            if has_unmodeled
+            else "CHẶN PHÁT HÀNH: Phát hiện phản ví dụ lệch tiền giữa thể lệ và cấu hình."
+        )
+        if is_degraded:
+            reason += f" (Lưu ý: {degraded_desc}.)"
+        return "BLOCK_RELEASE", reason
+
+    if ver.verdict_status in ("INCONCLUSIVE_HORIZON_EXCEEDED", "SOLVER_TIMEOUT_UNKNOWN"):
+        reason = ver.soundness_notice_vi
+        if is_degraded:
+            reason += f" ({degraded_desc}.)"
+        return "REVIEW_REQUIRED", reason
+
+    if is_degraded:
+        head = degraded_desc[0].upper() + degraded_desc[1:] if degraded_desc else ""
+        return (
+            "REVIEW_REQUIRED",
+            f"CẦN DUYỆT THỦ CÔNG: {head}. "
+            "Người phụ trách cần kiểm tra lại bản biên dịch dự phòng trước khi phát hành.",
+        )
+
+    if has_ambiguous:
+        return (
+            "REVIEW_REQUIRED",
+            "CẦN DUYỆT THỦ CÔNG: Văn bản còn mệnh đề mơ hồ chưa được người phụ trách chốt.",
+        )
+
+    if has_unmodeled and not acknowledged_unmodeled_clauses:
+        return (
+            "REVIEW_REQUIRED",
+            "CẦN DUYỆT THỦ CÔNG: Văn bản chứa điều khoản ngoài phạm vi 12 chiều PromoIR "
+            "(màu cam) có thể ảnh hưởng việc giao dịch được hưởng ưu đãi — chưa được xác nhận tích hợp ngoài.",
+        )
+
+    return (
+        "PASS",
+        f"ĐẠT CỔNG CI/CD: Khớp trong {ver.max_tx_horizon_checked} giao dịch đã kiểm tra "
+        f"(K ≤ {ver.max_tx_horizon_checked}) và vượt qua {passed_cnt}/{total_reg_cnt} bài test hồi quy.",
+    )
 
 
 def create_app(
@@ -350,6 +480,8 @@ def create_app(
         return ParseAndAmbiguityResponse(
             compiled_promise_spec=compiled,
             compiler_engine=engine,
+            compiler_degraded_reason=compiled.compilation_degraded_reason,
+            has_grounded_payout=has_grounded_payout_commitment(compiled),
             provider_latency_ms=latency,
             comparison=comparison,
             promise_text_hash=compute_text_revision_hash(req.promise_text_vi),
@@ -417,6 +549,8 @@ def create_app(
             detail="Phải cung cấp `promise_text_vi` hoặc `promise_spec`.",
         )
 
+    _evaluate_release_gate = evaluate_release_gate
+
     def _handle_verify(
         req: VerifyEquivalenceRequest,
         ctx: TenantContext,
@@ -431,6 +565,7 @@ def create_app(
         )
         p_spec_hash = compute_spec_revision_hash(p_spec)
         c_spec_hash = compute_spec_revision_hash(req.config_spec)
+        grounded_payout = has_grounded_payout_commitment(p_spec)
 
         # Include tenant_id, campaign_id, text hash & interleaved refund mode in shared cache key
         cache_hash = hashlib.sha256(
@@ -443,6 +578,7 @@ def create_app(
                     "c": c_spec_hash,
                     "h": req.max_horizon,
                     "ir": req.allow_interleaved_refunds,
+                    "gp": grounded_payout,
                 },
                 sort_keys=True,
             ).encode("utf-8")
@@ -475,15 +611,18 @@ def create_app(
             )
 
         orphans = check_bidirectional_orphans(p_spec, req.config_spec)
+        has_unmodeled = bool(p_spec.unmodeled_clauses) or any(
+            cl.tier == CoverageTier.UNMODELED for cl in p_spec.clause_coverage
+        )
+        has_ambiguous = has_unresolved_source_conflict(p_spec) or any(
+            cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage
+        )
         has_open_clauses = (
             p_spec.compilation_degraded
             or req.config_spec.compilation_degraded
-            or has_unresolved_source_conflict(p_spec)
-            or bool(p_spec.unmodeled_clauses)
-            or any(
-                cl.tier in (CoverageTier.UNMODELED, CoverageTier.AMBIGUOUS)
-                for cl in p_spec.clause_coverage
-            )
+            or has_ambiguous
+            or has_unmodeled
+            or not grounded_payout
         )
 
         reg_rows = list(
@@ -496,6 +635,19 @@ def create_app(
         )
         reg_dtos = [record_to_dto(r) for r in reg_rows]
         reg_outcomes = run_regression_cases(req.config_spec, reg_dtos)
+        reg_passed = sum(1 for o in reg_outcomes if o.passed)
+        reg_failed = len(reg_outcomes) - reg_passed
+        rec_gate, rec_reason = _evaluate_release_gate(
+            p_spec=p_spec,
+            c_spec=req.config_spec,
+            ver=ver_res,
+            passed_cnt=reg_passed,
+            failed_cnt=reg_failed,
+            total_reg_cnt=len(reg_outcomes),
+            has_unmodeled=has_unmodeled,
+            has_ambiguous=has_ambiguous,
+            acknowledged_unmodeled_clauses=False,
+        )
         roundtrip = build_roundtrip_backtranslation(p_spec, req.config_spec)
         blast = simulate_blast_radius(
             verification=ver_res,
@@ -513,10 +665,16 @@ def create_app(
             created_at_iso=now_iso,
             campaign_id=req.campaign_id,
             compiler_engine_used=engine_used,
+            compiler_degraded_reason=p_spec.compilation_degraded_reason
+            or req.config_spec.compilation_degraded_reason,
             input_source_mode=req.input_source_mode,
             promise_text_hash=txt_hash,
             promise_spec_hash=p_spec_hash,
             config_spec_hash=c_spec_hash,
+            has_grounded_payout=grounded_payout,
+            is_legacy_ungrounded_record=False,
+            recommended_gate_decision=rec_gate,
+            recommended_gate_reason_vi=rec_reason,
             promise_spec=p_spec,
             config_spec=req.config_spec,
             verification=ver_res,
@@ -578,7 +736,49 @@ def create_app(
         rec = db.get(VerificationRunRecord, run_id)
         if rec is None or rec.tenant_id != ctx.tenant_id:
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên kiểm chứng.")
-        return VerifyEquivalenceResponse.model_validate_json(rec.payload_json)
+        loaded = VerifyEquivalenceResponse.model_validate_json(rec.payload_json)
+        has_source = bool((loaded.promise_spec.source_text or "").strip())
+        missing_grounding = (
+            has_source
+            and not loaded.promise_spec.field_grounding
+            and loaded.input_source_mode == "LIVE_TEXT_COMPILER"
+        )
+        grounded = has_grounded_payout_commitment(loaded.promise_spec)
+        if missing_grounding or loaded.recommended_gate_decision is None:
+            has_unmod = bool(loaded.promise_spec.unmodeled_clauses) or any(
+                cl.tier == CoverageTier.UNMODELED for cl in loaded.promise_spec.clause_coverage
+            )
+            has_amb = has_unresolved_source_conflict(loaded.promise_spec) or any(
+                cl.tier == CoverageTier.AMBIGUOUS for cl in loaded.promise_spec.clause_coverage
+            )
+            reg_passed = sum(1 for o in loaded.regression_outcomes if o.passed)
+            reg_failed = len(loaded.regression_outcomes) - reg_passed
+            rec_gate, rec_reason = _evaluate_release_gate(
+                p_spec=loaded.promise_spec,
+                c_spec=loaded.config_spec,
+                ver=loaded.verification,
+                passed_cnt=reg_passed,
+                failed_cnt=reg_failed,
+                total_reg_cnt=len(loaded.regression_outcomes),
+                has_unmodeled=has_unmod,
+                has_ambiguous=has_amb,
+                acknowledged_unmodeled_clauses=False,
+            )
+            if missing_grounding:
+                rec_reason = (
+                    "Bản ghi cũ thiếu siêu dữ liệu căn cứ nguồn (`field_grounding`) — "
+                    "chỉ dùng tham khảo lịch sử; vui lòng chạy lại trên phiên bản mới nếu cần quyết định phát hành. "
+                    + rec_reason
+                )
+            loaded = loaded.model_copy(
+                update={
+                    "has_grounded_payout": grounded,
+                    "is_legacy_ungrounded_record": missing_grounding,
+                    "recommended_gate_decision": rec_gate,
+                    "recommended_gate_reason_vi": rec_reason,
+                }
+            )
+        return loaded
 
     @app.post(
         "/api/v1/campaigns/{campaign_id}/regression-tests",
@@ -723,43 +923,18 @@ def create_app(
             or any(cl.tier == CoverageTier.AMBIGUOUS for cl in p_spec.clause_coverage)
             or (bool(fresh_ambiguities) and not p_spec.clause_coverage)
         )
-        is_degraded = (
-            p_spec.compilation_degraded or req.candidate_config_spec.compilation_degraded
+        grounded_payout = has_grounded_payout_commitment(p_spec)
+        gate, reason = _evaluate_release_gate(
+            p_spec=p_spec,
+            c_spec=req.candidate_config_spec,
+            ver=ver,
+            passed_cnt=passed_cnt,
+            failed_cnt=failed_cnt,
+            total_reg_cnt=len(outcomes),
+            has_unmodeled=has_unmodeled,
+            has_ambiguous=has_ambiguous,
+            acknowledged_unmodeled_clauses=req.acknowledged_unmodeled_clauses,
         )
-
-        gate: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
-        if ver.verdict_status == "COUNTEREXAMPLE_FOUND" or failed_cnt > 0:
-            gate = "BLOCK_RELEASE"
-            reason = (
-                "CHẶN PHÁT HÀNH: Phát hiện phản ví dụ lệch tiền hoặc trượt bài test hồi quy."
-            )
-            if is_degraded:
-                reason += (
-                    " (Lưu ý: AI chưa xác nhận được thể lệ và đang dùng quy tắc dự phòng.)"
-                )
-        elif ver.verdict_status in ("INCONCLUSIVE_HORIZON_EXCEEDED", "SOLVER_TIMEOUT_UNKNOWN"):
-            gate = "REVIEW_REQUIRED"
-            reason = ver.soundness_notice_vi
-            if is_degraded:
-                reason += " (AI chưa xác nhận được thể lệ — đang dùng quy tắc dự phòng.)"
-        elif is_degraded:
-            gate = "REVIEW_REQUIRED"
-            reason = "AI chưa xác nhận được thể lệ. Người phụ trách cần kiểm tra bản biên dịch dự phòng."
-        elif has_ambiguous:
-            gate = "REVIEW_REQUIRED"
-            reason = "CẦN DUYỆT THỦ CÔNG: Văn bản còn mệnh đề mơ hồ chưa được người phụ trách chốt."
-        elif has_unmodeled and not req.acknowledged_unmodeled_clauses:
-            gate = "REVIEW_REQUIRED"
-            reason = (
-                "CẦN DUYỆT THỦ CÔNG: Văn bản chứa điều khoản ngoài phạm vi 12 chiều PromoIR "
-                "(màu cam) chưa được xác nhận kiểm tra tích hợp ngoài."
-            )
-        else:
-            gate = "PASS"
-            reason = (
-                f"ĐẠT CỔNG CI/CD: Tương đương toán học trong phạm vi K ≤ {ver.max_tx_horizon_checked} "
-                f"và vượt qua {passed_cnt}/{len(outcomes)} bài test hồi quy."
-            )
 
         # When authenticated via signed JWT, lock `verified_reviewer` to the token's identity
         verified_reviewer = (
@@ -793,6 +968,9 @@ def create_app(
             gate_decision=gate,
             gate_reason_vi=reason,
             compiler_engine_used=eng_used,
+            compiler_degraded_reason=p_spec.compilation_degraded_reason
+            or req.candidate_config_spec.compilation_degraded_reason,
+            has_grounded_payout=grounded_payout,
             promise_text_hash=txt_hash,
             promise_spec_hash=p_hash,
             config_spec_hash=c_hash,

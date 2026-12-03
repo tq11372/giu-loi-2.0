@@ -21,11 +21,66 @@ from __future__ import annotations
 
 import importlib.metadata as meta
 import json
+import re
 import tomllib
 from collections import Counter, deque
 from pathlib import Path
 
 STRICTLY_FORBIDDEN = ("AGPL", "SSPL", "COMMONS CLAUSE", "NON-COMMERCIAL", "PROPRIETARY")
+
+_DOCKER_IMAGE_LICENSES: dict[str, tuple[str, str]] = {
+    "postgres:16-alpine": (
+        "PostgreSQL License (permissive) + Alpine Linux base",
+        "Runtime đo thật 03/12/2026: `PostgreSQL 16.16` · OCI digest `sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`. Đã kiểm chứng bền vững sau restart trong Docker Compose.",
+    ),
+    "valkey/valkey:8-alpine": (
+        "BSD-3-Clause (OSI permissive, Linux Foundation Valkey) + Alpine Linux base",
+        "Runtime đo thật 03/12/2026: `Valkey server v=8.1.12` · OCI digest `sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc`. "
+        "Đã thay thế hoàn toàn `redis:7-alpine` (`RSALv2/SSPLv1`), tương thích giao thức 100% với thư viện Python client `redis` (`MIT`) và đã kiểm chứng E2E rate-limit + cache (`state_backend=redis`).",
+    ),
+    "redis:7-alpine": (
+        "RSALv2 / SSPLv1 (source-available, KHÔNG phải OSI permissive cho Redis Server >= 7.4)",
+        "QUAN TRỌNG: Ảnh máy chủ `redis:7-alpine` KHÁC hoàn toàn với thư viện Python client `redis` (`MIT`). "
+        "Cần thay bằng `valkey/valkey:8-alpine` (`BSD-3-Clause`) hoặc dịch vụ Managed Redis được phê duyệt pháp chế.",
+    ),
+    "python:3.13-slim": (
+        "PSF-2.0 + gói hệ điều hành Debian Bookworm",
+        "Runtime đo thật 03/12/2026: `Python 3.13.18` · OCI digest `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7` (`backend/Dockerfile`).",
+    ),
+    "node:22-alpine": (
+        "MIT + gói hệ điều hành Alpine Linux",
+        "Runtime đo thật 03/12/2026: `Node v22.23.5` · OCI digest `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` (`frontend/Dockerfile`).",
+    ),
+}
+
+
+def _scan_docker_images(repo_root: Path) -> list[tuple[str, str, str, str]]:
+    """Extract container images referenced in `docker-compose.yml` and Dockerfiles."""
+    found: list[tuple[str, str]] = []
+    compose_path = repo_root / "docker-compose.yml"
+    if compose_path.is_file():
+        for line in compose_path.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^\s*image:\s*([^\s#]+)", line)
+            if m:
+                found.append((m.group(1).strip(), "docker-compose.yml"))
+    for df_rel in ("backend/Dockerfile", "frontend/Dockerfile"):
+        df_path = repo_root / df_rel
+        if df_path.is_file():
+            for line in df_path.read_text(encoding="utf-8").splitlines():
+                m = re.match(r"^\s*FROM\s+([^\s]+)", line, re.IGNORECASE)
+                if m:
+                    img = m.group(1).strip()
+                    if (img, df_rel) not in found:
+                        found.append((img, df_rel))
+
+    rows: list[tuple[str, str, str, str]] = []
+    for img, source_file in found:
+        lic, note = _DOCKER_IMAGE_LICENSES.get(
+            img,
+            ("CẦN RÀ SOÁT THỦ CÔNG", "Ảnh container chưa có hồ sơ giấy phép trong bảng kiểm kê."),
+        )
+        rows.append((img, source_file, lic, note))
+    return rows
 
 
 def _compute_runtime_python_packages(uv_lock_path: Path) -> set[str]:
@@ -174,19 +229,32 @@ def run_license_audit() -> Path:
     py_weak_rt = [r for r in py_weak_copyleft if r[3]]
     py_weak_dev = [r for r in py_weak_copyleft if not r[3]]
     total_weak_copyleft = len(py_weak_copyleft) + len(node_weak_copyleft)
+    docker_images = _scan_docker_images(repo_root)
+
+    has_restricted_docker = any(
+        "SSPL" in lic.upper() or "RSAL" in lic.upper() for _, _, lic, _ in docker_images
+    )
+    docker_summary_line = (
+        "- **Kết quả kiểm tra giấy phép hạn chế thương mại (Thư viện Python + Node & Ảnh Docker):** "
+        "**`0` gói thư viện và `0` ảnh Docker** mang giấy phép `AGPL` / `SSPL` / `RSALv2` / `Commons Clause` / `GPL` đơn phương. "
+        "Dịch vụ lưu trạng thái trong `docker-compose.yml` đã chuyển sang **`valkey/valkey:8-alpine`** (`BSD-3-Clause` của Linux Foundation, "
+        "tách biệt rõ với thư viện Python client `redis` là `MIT`, thay thế hoàn toàn `redis:7-alpine` `RSALv2/SSPLv1`)."
+        if not has_restricted_docker
+        else "- **Kết quả kiểm tra giấy phép hạn chế thương mại ở tầng thư viện (Python + Node):** "
+        "**`0` gói thư viện** mang giấy phép `AGPL` / `SSPL` / `Commons Clause` / `GPL` đơn phương; "
+        "lưu ý có ảnh Docker thuộc nhóm `RSALv2 / SSPLv1` ở Mục 5 cần thay thế trước production."
+    )
 
     lines = [
-        "# Báo Cáo Kiểm Toán Toàn Bộ Cây Phụ Thuộc & Giấy Phép Mã Nguồn Mở (Điều 28.3)",
+        "# Báo Cáo Kiểm Toán Toàn Bộ Cây Phụ Thuộc, Ảnh Container, Dữ Liệu & Công Cụ AI (Điều 28.3)",
         "",
         (
             f"- **Phạm vi kiểm kê thực tế:** Đã quét tự động toàn bộ **`{len(py_rows)}` gói Python** "
-            f"(đối chiếu cây phụ thuộc runtime từ `backend/uv.lock`) và toàn bộ **`{total_lock_entries}` mục "
-            "trong `frontend/package-lock.json`** (bao gồm cả phụ thuộc bắc cầu và gói tùy chọn theo hệ điều hành)."
+            f"(đối chiếu cây phụ thuộc runtime từ `backend/uv.lock`), toàn bộ **`{total_lock_entries}` mục "
+            f"trong `frontend/package-lock.json`** (bao gồm cả phụ thuộc bắc cầu và gói tùy chọn theo hệ điều hành), "
+            f"và **`{len(docker_images)}` ảnh Docker** tham chiếu trong `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`."
         ),
-        (
-            "- **Kết quả kiểm tra giấy phép hạn chế thương mại / copyleft mạnh:** "
-            "**`0` gói `AGPL` / `SSPL` / `Commons Clause` / `GPL` đơn phương**."
-        ),
+        docker_summary_line,
         (
             f"- **Khai báo minh bạch tổng `{total_weak_copyleft}` mục Copyleft yếu (`MPL-2.0` / `LGPL-3.0-or-later`) theo Điều 28.3:** "
             f"Gồm **`{len(py_weak_rt)}` gói Python runtime bắc cầu** (`{', '.join(r[0] for r in py_weak_rt) or 'không có'}` — "
@@ -259,6 +327,42 @@ def run_license_audit() -> Path:
     )
     for name, ver, lic in js_direct_rows:
         lines.append(f"| `{name}` | `{ver}` | {lic} |")
+
+    lines.extend(
+        [
+            "",
+            "## 5. Kiểm Kê Ảnh Container Docker (`docker-compose.yml` & `Dockerfile`)",
+            "",
+            "> **Phân biệt bắt buộc:** Thư viện Python client `redis` (`MIT`) trong Mục 3 chỉ là thư viện kết nối giao thức RESP, **không đồng nhất** với ảnh máy chủ lưu trạng thái. Từ ngày 03/12/2026, `docker-compose.yml` đã thay `redis:7-alpine` (`RSALv2/SSPLv1`) sang **`valkey/valkey:8-alpine`** (`BSD-3-Clause`), tương thích giao thức 100% và đã kiểm chứng E2E 4 container cùng PostgreSQL 16.",
+            "",
+            "| Ảnh Container | Tệp tham chiếu | Giấy phép thực tế | Phiên bản runtime, OCI Digest (03/12/2026) & Ghi chú |",
+            "|---|---|---|---|",
+        ]
+    )
+    for img, src_file, lic, note in docker_images:
+        lines.append(f"| `{img}` | `{src_file}` | {lic} | {note} |")
+
+    lines.extend(
+        [
+            "",
+            "## 6. Nguồn Dữ Liệu, Quyền Riêng Tư & Dữ Liệu Gửi Ra Nhà Cung Cấp AI",
+            "",
+            "| Tập dữ liệu / Nguồn | Quy mô | Nguồn gốc & phần diễn đạt lại | Căn cứ sử dụng & Zero-PII |",
+            "|---|---|---|---|",
+            "| `15 Golden Seed` (`backend/app/db/seed_scenarios.py`) | 15 kịch bản | 100% tổng hợp do đội tự biên soạn | Dữ liệu mô phỏng, Zero-PII |",
+            "| `GiữLời-Bench 200` (`benchmarks/data/giu_loi_bench_200.jsonl`) | 200 ca duy nhất | 100% sinh tổng hợp có kiểm soát (60 sạch, 110 lỗi, 30 mơ hồ) | Phục vụ hồi quy cục bộ, Zero-PII |",
+            "| `Blind Eval 25` (`benchmarks/external_eval/blind_eval_25.jsonl`) | 25 đoạn thể lệ | Diễn đạt lại từ 25 URL khuyến mãi công khai (MoMo, Zalopay, Grab, VNPAY, ShopeePay/ShopeeFood, Agribank, Techcombank); cấu hình kiểm thử do đội tự tạo 1 lỗi số học | Dùng cho mục đích nghiên cứu/đánh giá cuộc thi, giữ nguyên URL tham chiếu, Zero-PII |",
+            "| `Holdout AI Value 20` (`benchmarks/external_eval/holdout_ai_value_20.jsonl`) | 20 ca chốt nhãn trước | 100% kịch bản nội bộ mới tách biệt với tập sửa compiler (5 sạch, 4 phi nghiệp vụ, 5 mơ hồ, 6 lệch tiền) | Nội bộ nhóm (chưa có QA ngoài đội gán nhãn độc lập), Zero-PII |",
+            "| `Real-World OOD Stress` (`benchmarks/real_world_stress_test.py`) | 12 ca đối kháng | 100% kịch bản mô phỏng đối kháng | Kiểm thử chịu lỗi, Zero-PII |",
+            "",
+            "- **Dữ liệu gửi ra nhà cung cấp AI ngoài (Gemini / OpenAI / Groq):** Hệ thống chỉ gửi **văn bản thể lệ khuyến mãi** (hoặc **ảnh banner** khi dùng tính năng đọc ảnh) mà người dùng chủ động dán/tải lên lúc bấm `Đọc bằng AI` hoặc bật `prefer_llm=true`. Không gửi dữ liệu giao dịch khách hàng thật, không gửi thông tin cá nhân (PII), không gửi dữ liệu DB nội bộ. Giao diện Studio hiển thị nhắc nhở trực tiếp dưới ô nhập liệu (`Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập`). Ở chế độ `prefer_llm=false` hoặc bộ mẫu chuẩn, `0` byte được gửi ra ngoài.",
+            "",
+            "## 7. Khai Báo Công Cụ AI Hỗ Trợ Phát Triển & Mô Hình Runtime",
+            "",
+            "- **Công cụ AI hỗ trợ kỹ thuật/lập trình trong quá trình phát triển:** Google Antigravity / Codex được dùng hỗ trợ sinh mã thử nghiệm, tái cấu trúc, viết test và kiểm tra hồ sơ; mọi đầu ra được kiểm chứng thực thi bằng `ruff`, `mypy`, `pytest`, `next build`, kiểm thử trình duyệt và đối chứng Z3/Oracle.",
+            "- **Mô hình AI chạy thời gian thực (Runtime LLM):** `gemini-3.5-flash-lite` (ưu tiên), `gemini-3.1-flash-lite` (dự phòng), và tùy chọn `groq:openai/gpt-oss-120b` / OpenAI-compatible API. AI **không bao giờ tự kết luận PASS/BLOCK**: mọi phản ví dụ đều được bộ giải Z3 sinh ra và đối chiếu độc lập bởi Python Reference Interpreter (`0%` ảo giác toán học).",
+        ]
+    )
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path

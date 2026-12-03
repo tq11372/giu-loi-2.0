@@ -23,12 +23,16 @@ import type {
   CampaignSpec,
   CiGateResponse,
   CounterexampleWitness,
+  FieldPatchDiff,
+  PlainViSemanticDiffItem,
   RegressionSuiteResponse,
   VerifyEquivalenceResponse,
 } from "@/generated/api-types";
 import {
   BANK_STATUS_LABELS,
   CATEGORY_LABELS,
+  DEGRADED_REASON_LABELS,
+  FIELD_ORIGIN_LABELS,
   formatMinuteOfDay,
   formatVnd,
   SEGMENT_LABELS,
@@ -42,6 +46,7 @@ import {
 
 interface VerificationResultsPanelProps {
   result: VerifyEquivalenceResponse;
+  promiseTextFallback?: string;
   onApplyConfigPatch?: (patchedConfig: CampaignSpec) => void;
   onApplyPromisePatch?: (
     rewrittenText: string,
@@ -64,11 +69,75 @@ interface VerificationResultsPanelProps {
 
 type EngineerTab = "PROOF_IR" | "AI_VS_GRAMMAR" | "REGRESSION_EXPORT" | "AUDIT";
 
+interface TxOrderMeta {
+  createdOrder: number;
+  createdDay: number;
+  createdMinute: number;
+  paidDay: number;
+  paidMinute: number;
+  paidAbs: number;
+  paidRank: number | null;
+  lagMinutes: number;
+}
+
+function computeTxOrderMeta(witness: CounterexampleWitness): {
+  items: TxOrderMeta[];
+  hasReorder: boolean;
+} {
+  const raw = witness.transactions.map((tx, idx) => {
+    const createdDay = tx.created_day ?? 0;
+    const createdMinute = tx.created_minute ?? 720;
+    const lagMinutes = tx.payment_lag_minutes ?? 0;
+    const createdAbs = createdDay * 1440 + createdMinute;
+    const paidAbs = createdAbs + lagMinutes;
+    return {
+      idx,
+      status: tx.status ?? "SUCCESS",
+      createdOrder: idx + 1,
+      createdDay,
+      createdMinute,
+      paidDay: Math.floor(paidAbs / 1440),
+      paidMinute: paidAbs % 1440,
+      paidAbs,
+      lagMinutes,
+    };
+  });
+
+  const paidOrder = raw
+    .filter((item) => item.status !== "CANCELLED")
+    .sort((a, b) => (a.paidAbs !== b.paidAbs ? a.paidAbs - b.paidAbs : a.idx - b.idx));
+  const rankByIdx = new Map<number, number>();
+  paidOrder.forEach((item, rankIdx) => {
+    rankByIdx.set(item.idx, rankIdx + 1);
+  });
+
+  const items: TxOrderMeta[] = raw.map((item) => ({
+    createdOrder: item.createdOrder,
+    createdDay: item.createdDay,
+    createdMinute: item.createdMinute,
+    paidDay: item.paidDay,
+    paidMinute: item.paidMinute,
+    paidAbs: item.paidAbs,
+    paidRank: rankByIdx.get(item.idx) ?? null,
+    lagMinutes: item.lagMinutes,
+  }));
+
+  let hasReorder = false;
+  for (let i = 0; i < paidOrder.length - 1; i += 1) {
+    if (paidOrder[i].idx > paidOrder[i + 1].idx) {
+      hasReorder = true;
+      break;
+    }
+  }
+  return { items, hasReorder };
+}
+
 function buildMarketingQuestion(witness: CounterexampleWitness): string {
   const txs = witness.transactions;
   const pTot = formatVnd(witness.promise_trace.total_final_reward);
   const cTot = formatVnd(witness.config_trace.total_final_reward);
   const absDelta = formatVnd(Math.abs(witness.delta_vnd));
+  const { items: orderMeta, hasReorder } = computeTxOrderMeta(witness);
 
   if (txs.length === 1) {
     const t = txs[0];
@@ -86,6 +155,7 @@ function buildMarketingQuestion(witness: CounterexampleWitness): string {
 
   const chain = txs
     .map((t, idx) => {
+      const m = orderMeta[idx];
       const statusSuffix =
         t.status === "CANCELLED"
           ? " (đã hủy)"
@@ -94,7 +164,11 @@ function buildMarketingQuestion(witness: CounterexampleWitness): string {
             : t.status === "REFUNDED_PARTIAL"
               ? ` (hoàn ${formatVnd(t.refund_amount ?? 0)})`
               : "";
-      return `Đơn #${t.tx_index ?? idx + 1} (${formatVnd(t.gross_amount ?? 0)}${statusSuffix})`;
+      const orderDetail =
+        hasReorder && m?.paidRank
+          ? `, tạo #${m.createdOrder} lúc ${formatMinuteOfDay(m.createdMinute)} nhưng thanh toán #${m.paidRank} lúc ${formatMinuteOfDay(m.paidMinute)}`
+          : "";
+      return `Đơn #${t.tx_index ?? idx + 1} (${formatVnd(t.gross_amount ?? 0)}${statusSuffix}${orderDetail})`;
     })
     .join(" rồi ");
 
@@ -103,11 +177,19 @@ function buildMarketingQuestion(witness: CounterexampleWitness): string {
 
 function WitnessReceiptCard({
   witness,
+  promiseSpec,
+  promiseTextFallback,
+  fieldDiffs,
+  semanticDiffs,
   onSaveRegression,
   savedRecently,
   isPrimary,
 }: {
   witness: CounterexampleWitness;
+  promiseSpec?: CampaignSpec;
+  promiseTextFallback?: string;
+  fieldDiffs?: FieldPatchDiff[];
+  semanticDiffs?: PlainViSemanticDiffItem[];
   onSaveRegression?: (witness: CounterexampleWitness, title: string) => void;
   savedRecently: boolean;
   isPrimary: boolean;
@@ -119,6 +201,27 @@ function WitnessReceiptCard({
     ? `Trả thiếu ${formatVnd(absDelta)} (${witness.transactions.length} đơn)`
     : `Chi vượt ${formatVnd(absDelta)} (${witness.transactions.length} đơn)`;
   const marketingQuestion = buildMarketingQuestion(witness);
+  const { items: orderMeta, hasReorder } = computeTxOrderMeta(witness);
+
+  const groundingExcerpts = (promiseSpec?.field_grounding ?? []).filter(
+    (g) => g.origin !== "TECHNICAL_DEFAULT" && g.source_excerpt,
+  );
+  const relevantDiffs = fieldDiffs ?? [];
+  const relevantSemanticDiffs = semanticDiffs ?? [];
+  const divergingSteps = witness.transactions
+    .map((tx, idx) => {
+      const pStep = witness.promise_trace.steps[idx];
+      const cStep = witness.config_trace.steps[idx];
+      const pReward = pStep?.final_net_reward ?? 0;
+      const cReward = cStep?.final_net_reward ?? 0;
+      const diff = pReward - cReward;
+      return { tx, idx, pStep, cStep, pReward, cReward, diff };
+    })
+    .filter((s) => s.diff !== 0);
+  const hasTraceData =
+    Boolean(promiseSpec?.source_text || groundingExcerpts.length > 0) ||
+    relevantDiffs.length > 0 ||
+    relevantSemanticDiffs.length > 0;
 
   const copyQuestion = () => {
     if (typeof navigator !== "undefined") {
@@ -195,6 +298,30 @@ function WitnessReceiptCard({
         <span>{SEGMENT_LABELS[witness.customer.segment ?? "STANDARD"]}</span>
       </div>
 
+      {/* Explicit Creation vs Payment Completion Order Strip for Multi-Tx Witnesses */}
+      {witness.transactions.length >= 2 && (
+        <div
+          className={`flex flex-wrap items-center gap-1.5 border-b border-[#E6E8EC] px-4 py-2 text-[11px] sm:px-5 ${
+            hasReorder
+              ? "bg-[#FFFBEB] text-[#92400E]"
+              : "bg-white text-[#475569]"
+          }`}
+        >
+          <span className="font-semibold text-[#0F172A]">
+            Thứ tự tạo đơn & thanh toán:
+          </span>
+          {hasReorder ? (
+            <span>
+              Đơn tạo trước hoàn tất thanh toán sau — thứ tự tạo đơn khác thứ tự thanh toán thành công (xem mốc Tạo và Thanh toán ở từng dòng).
+            </span>
+          ) : (
+            <span>
+              Trùng khớp thứ tự: Tạo #1 → Thanh toán thành công #1 (đơn đầu), tiếp theo Tạo #2 → Thanh toán #2.
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Desktop Visual Receipt Table (`sm+`) */}
       <div className="hidden sm:block">
         <table className="w-full text-left text-xs">
@@ -217,6 +344,7 @@ function WitnessReceiptCard({
               const pReward = pStep?.final_net_reward ?? 0;
               const cReward = cStep?.final_net_reward ?? 0;
               const stepDiff = pReward - cReward;
+              const meta = orderMeta[i];
 
               return (
                 <tr key={tx.tx_index ?? i} className="align-top">
@@ -242,14 +370,21 @@ function WitnessReceiptCard({
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
                       <span className="tabular-nums">
-                        Ngày {tx.created_day ?? 0} ·{" "}
-                        {formatMinuteOfDay(tx.created_minute ?? 720)}
+                        Tạo #{meta.createdOrder} (Ngày {meta.createdDay} ·{" "}
+                        {formatMinuteOfDay(meta.createdMinute)})
                       </span>
-                      {(tx.payment_lag_minutes ?? 0) > 0 && (
-                        <span className="tabular-nums">
-                          · Trễ TT +{tx.payment_lag_minutes}p
-                        </span>
-                      )}
+                      <span className="text-[#CBD5E1]">→</span>
+                      <span
+                        className={`tabular-nums ${
+                          meta.paidRank && meta.paidRank !== meta.createdOrder
+                            ? "font-semibold text-[#B45309]"
+                            : ""
+                        }`}
+                      >
+                        {meta.paidRank
+                          ? `Thanh toán #${meta.paidRank} (${meta.paidDay !== meta.createdDay ? `Ngày ${meta.paidDay} · ` : ""}${formatMinuteOfDay(meta.paidMinute)}${meta.lagMinutes > 0 ? `, +${meta.lagMinutes}p` : ""})`
+                          : "Không thanh toán (Đã hủy)"}
+                      </span>
                       {(tx.refund_lag_minutes ?? 0) > 0 && (
                         <span className="tabular-nums">
                           · Hoàn sau +{tx.refund_lag_minutes}p
@@ -319,6 +454,7 @@ function WitnessReceiptCard({
           const pReward = pStep?.final_net_reward ?? 0;
           const cReward = cStep?.final_net_reward ?? 0;
           const stepDiff = pReward - cReward;
+          const meta = orderMeta[i];
 
           return (
             <div key={tx.tx_index ?? i} className="space-y-2 px-4 py-3 text-xs">
@@ -342,10 +478,28 @@ function WitnessReceiptCard({
                 </span>
               </div>
 
-              <div className="text-[11px] tabular-nums text-[#475569]">
-                Ngày {tx.created_day ?? 0} ·{" "}
-                {formatMinuteOfDay(tx.created_minute ?? 720)} ·{" "}
-                {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]}
+              <div className="space-y-0.5 text-[11px] tabular-nums text-[#475569]">
+                <div>
+                  Tạo #{meta.createdOrder} (Ngày {meta.createdDay} ·{" "}
+                  {formatMinuteOfDay(meta.createdMinute)}) →{" "}
+                  <span
+                    className={
+                      meta.paidRank && meta.paidRank !== meta.createdOrder
+                        ? "font-semibold text-[#B45309]"
+                        : ""
+                    }
+                  >
+                    {meta.paidRank
+                      ? `Thanh toán #${meta.paidRank} (${formatMinuteOfDay(meta.paidMinute)}${meta.lagMinutes > 0 ? `, +${meta.lagMinutes}p` : ""})`
+                      : "Không thanh toán"}
+                  </span>
+                </div>
+                <div>
+                  {CATEGORY_LABELS[tx.category ?? "ECOMMERCE"]} ·{" "}
+                  {SOURCE_LABELS[tx.payment_source ?? "MOMO_WALLET"]}
+                  {(tx.other_discount ?? 0) > 0 &&
+                    ` · Giảm phụ -${formatVnd(tx.other_discount ?? 0)}`}
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F8F9FB] px-2.5 py-2 text-[11px]">
@@ -378,6 +532,127 @@ function WitnessReceiptCard({
           );
         })}
       </div>
+
+      {/* Discrepancy Traceability Strip: Policy Excerpt -> Config Field -> Invoice Calculation */}
+      {hasTraceData && (
+        <div className="border-t border-[#E6E8EC] bg-white px-4 py-3 text-[11px] sm:px-5">
+          <div className="mb-2 font-semibold text-[#0F172A]">
+            Truy vết khoản lệch (Thể lệ → Cấu hình → Phép tính trên hóa đơn)
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                1. Đoạn thể lệ
+              </div>
+              {groundingExcerpts.length > 0 ? (
+                <ul className="mt-1 space-y-1 text-[#0F172A]">
+                  {groundingExcerpts.slice(0, 3).map((g) => (
+                    <li key={`${g.field_path}-${g.clause_id ?? ""}`}>
+                      <span className="font-mono text-[10.5px] font-medium">
+                        {g.field_path}
+                      </span>
+                      <span className="ml-1 rounded bg-white px-1 py-0.5 text-[10px] text-[#475569]">
+                        {FIELD_ORIGIN_LABELS[g.origin]}
+                      </span>
+                      {g.source_excerpt && (
+                        <div className="text-[10.5px] italic text-[#475569]">
+                          &ldquo;{g.source_excerpt}&rdquo;
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 leading-relaxed text-[#0F172A]">
+                  {promiseSpec?.source_text ||
+                    promiseTextFallback ||
+                    relevantSemanticDiffs[0]?.promise_plain_vi ||
+                    "Theo thể lệ mẫu đang đối chiếu."}
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                2. Trường cấu hình gây lệch
+              </div>
+              {relevantSemanticDiffs.length > 0 ? (
+                <ul className="mt-1 space-y-1.5 text-[#0F172A]">
+                  {relevantSemanticDiffs.slice(0, 2).map((d) => (
+                    <li key={d.dimension_id}>
+                      <div className="font-semibold">{d.dimension_title_vi}</div>
+                      <div className="text-[#B91C1C]">Cấu hình: {d.config_plain_vi}</div>
+                      <div className="text-[#047857]">Thể lệ: {d.promise_plain_vi}</div>
+                    </li>
+                  ))}
+                </ul>
+              ) : relevantDiffs.length > 0 ? (
+                <ul className="mt-1 space-y-1 font-mono text-[10.5px]">
+                  {relevantDiffs.slice(0, 3).map((d) => (
+                    <li key={d.field_path} className="break-all">
+                      <span className="font-semibold text-[#0F172A]">{d.field_path}</span>:{" "}
+                      <span className="text-[#B91C1C]">{JSON.stringify(d.config_value)}</span> →{" "}
+                      <span className="text-[#047857]">{JSON.stringify(d.promise_value)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-[#475569]">Xem bảng sai khác IR ở lớp kỹ thuật.</p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-2.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                3. Phép tính trên hóa đơn
+              </div>
+              <ul className="mt-1 space-y-1 text-[#0F172A]">
+                {(divergingSteps.length > 0
+                  ? divergingSteps
+                  : witness.transactions.map((tx, idx) => ({
+                      tx,
+                      idx,
+                      pStep: witness.promise_trace.steps[idx],
+                      cStep: witness.config_trace.steps[idx],
+                      pReward: witness.promise_trace.steps[idx]?.final_net_reward ?? 0,
+                      cReward: witness.config_trace.steps[idx]?.final_net_reward ?? 0,
+                      diff:
+                        (witness.promise_trace.steps[idx]?.final_net_reward ?? 0) -
+                        (witness.config_trace.steps[idx]?.final_net_reward ?? 0),
+                    }))
+                ).map((s) => (
+                  <li key={s.tx.tx_index ?? s.idx} className="leading-snug">
+                    <span className="font-semibold">
+                      Đơn #{s.tx.tx_index ?? s.idx + 1} ({formatVnd(s.tx.gross_amount ?? 0)}):
+                    </span>{" "}
+                    Thể lệ{" "}
+                    <span className="font-mono font-semibold">{formatVnd(s.pReward)}</span> vs Cấu hình{" "}
+                    <span className="font-mono font-semibold">{formatVnd(s.cReward)}</span> →{" "}
+                    <span className="font-mono font-semibold text-[#B91C1C]">
+                      lệch {s.diff > 0 ? "-" : "+"}
+                      {formatVnd(Math.abs(s.diff))}
+                    </span>
+                    {(s.pStep?.rejection_or_adjustment_reasons?.[0] ||
+                      s.cStep?.rejection_or_adjustment_reasons?.[0]) && (
+                      <div className="text-[10.5px] text-[#475569]">
+                        {[
+                          s.pStep?.rejection_or_adjustment_reasons?.[0]
+                            ? `Thể lệ: ${s.pStep.rejection_or_adjustment_reasons[0]}`
+                            : null,
+                          s.cStep?.rejection_or_adjustment_reasons?.[0]
+                            ? `Cấu hình: ${s.cStep.rejection_or_adjustment_reasons[0]}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Financial Settlement Summary — Largest Focal Figure */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E8EC] bg-[#F8F9FB] px-4 py-3.5 sm:px-5">
@@ -436,6 +711,7 @@ function WitnessReceiptCard({
 
 export function VerificationResultsPanel({
   result,
+  promiseTextFallback,
   onApplyConfigPatch,
   onApplyPromisePatch,
   regressionSuite,
@@ -478,6 +754,9 @@ export function VerificationResultsPanel({
     (verification.is_equivalent
       ? "EQUIVALENT_WITHIN_K"
       : "COUNTEREXAMPLE_FOUND");
+  const isInsufficientCommitment =
+    verdictStatus === "INSUFFICIENT_POLICY_COMMITMENT" ||
+    result.has_grounded_payout === false;
   const isInconclusive =
     verdictStatus === "INCONCLUSIVE_HORIZON_EXCEEDED" ||
     verdictStatus === "SOLVER_TIMEOUT_UNKNOWN";
@@ -490,39 +769,89 @@ export function VerificationResultsPanel({
     result.promise_spec.compilation_degraded ||
       result.config_spec.compilation_degraded,
   );
+  const degradedReason =
+    result.compiler_degraded_reason ??
+    result.promise_spec.compilation_degraded_reason ??
+    null;
   const requiresPolicyReview =
+    isInsufficientCommitment ||
     hasUnmodeledWarning ||
     usedFallback ||
     (result.promise_spec.clause_coverage ?? []).some(
       (c) => c.tier === "AMBIGUOUS",
     );
 
-  const primaryWitness =
-    verification.broken_promise_witness ?? verification.promo_exploit_witness;
-  const maxAbsDelta = Math.max(
-    Math.abs(verification.broken_promise_witness?.delta_vnd ?? 0),
-    Math.abs(verification.promo_exploit_witness?.delta_vnd ?? 0),
-  );
+  // Strictly match CI gate result to the currently displayed spec hashes (never show stale CI!)
+  const matchedCiGate =
+    ciGateResult &&
+    ciGateResult.promise_spec_hash === result.promise_spec_hash &&
+    ciGateResult.config_spec_hash === result.config_spec_hash
+      ? ciGateResult
+      : null;
 
-  // Determine calm semantic verdict tone
-  const isBlocked =
-    ciGateResult?.gate_decision === "BLOCK_RELEASE" ||
-    (!verification.is_equivalent && !isInconclusive);
-  const isReview =
-    !isBlocked &&
-    (ciGateResult?.gate_decision === "REVIEW_REQUIRED" ||
-      isInconclusive ||
-      requiresPolicyReview);
+  const backendGateDecision: "PASS" | "REVIEW_REQUIRED" | "BLOCK_RELEASE" =
+    matchedCiGate?.gate_decision ??
+    result.recommended_gate_decision ??
+    (isInsufficientCommitment || isInconclusive || requiresPolicyReview
+      ? "REVIEW_REQUIRED"
+      : verification.is_equivalent
+        ? "PASS"
+        : "BLOCK_RELEASE");
+
+  const backendGateReason =
+    matchedCiGate?.gate_reason_vi ?? result.recommended_gate_reason_vi ?? null;
+
+  const primaryWitness = isInsufficientCommitment
+    ? null
+    : (verification.broken_promise_witness ?? verification.promo_exploit_witness);
+  const maxAbsDelta = isInsufficientCommitment
+    ? 0
+    : Math.max(
+        Math.abs(verification.broken_promise_witness?.delta_vnd ?? 0),
+        Math.abs(verification.promo_exploit_witness?.delta_vnd ?? 0),
+      );
+
+  const horizonK = verification.max_tx_horizon_checked;
+  const comparisonLabel = isInsufficientCommitment
+    ? "Chưa có cam kết chi trả để đối chiếu"
+    : verdictStatus === "COUNTEREXAMPLE_FOUND"
+      ? maxAbsDelta > 0
+        ? `Lệch ${formatVnd(maxAbsDelta)} trên hóa đơn mô phỏng`
+        : "Phát hiện sai lệch trên hóa đơn mô phỏng"
+      : verdictStatus === "INCONCLUSIVE_HORIZON_EXCEEDED"
+        ? `Chưa kết luận — phạm vi K = ${horizonK} nhỏ hơn mức cần thiết (K ≥ ${verification.required_min_horizon ?? horizonK + 1})`
+        : verdictStatus === "SOLVER_TIMEOUT_UNKNOWN"
+          ? "Chưa kết luận — bộ giải quá thời gian chờ"
+          : `Khớp trong ${horizonK} giao dịch đã kiểm tra`;
+
+  const gateDecisionBadgeText =
+    backendGateDecision === "PASS"
+      ? "PASS"
+      : backendGateDecision === "REVIEW_REQUIRED"
+        ? "REVIEW_REQUIRED"
+        : "BLOCK_RELEASE";
+
+  const nextStepOwnerVi = isInsufficientCommitment
+    ? "Marketing / Vận hành: bổ sung mức hoàn/giảm cụ thể vào thể lệ (hoặc xác nhận thủ công) rồi đối chiếu lại."
+    : backendGateDecision === "BLOCK_RELEASE"
+      ? "Kỹ thuật & Ops/QA: đối chiếu hóa đơn lệch bên dưới, áp dụng bản vá cấu hình hoặc chốt lại với Marketing/Pháp chế trước khi phát hành."
+      : backendGateDecision === "REVIEW_REQUIRED"
+        ? isInconclusive
+          ? "QA / Kỹ thuật: tăng phạm vi K (hoặc chạy lại đối chiếu) trước khi chốt phát hành."
+          : usedFallback
+            ? `Ops / QA: AI chưa phản hồi (${degradedReason ? DEGRADED_REASON_LABELS[degradedReason] : "chế độ dự phòng"}) — rà soát thủ công hoặc bấm Đọc bằng AI lại.`
+            : "Người duyệt phát hành (Ops/QA/Pháp chế): rà soát các điều khoản ngoài mô hình (màu cam), tích xác nhận thủ công và chạy cổng CI."
+        : `Ops / QA: sẵn sàng phát hành trong phạm vi đã kiểm tra (K ≤ ${horizonK} giao dịch liên tiếp, các điều khoản đã mô hình hóa).`;
+
+  const isBlocked = backendGateDecision === "BLOCK_RELEASE";
+  const isReview = backendGateDecision === "REVIEW_REQUIRED";
 
   const verdictTheme = isBlocked
     ? {
         card: "border-[#FECACA] bg-[#FEF2F2]",
         dot: "bg-[#DC2626] animate-pulse",
         badge: "border-[#FECACA] bg-white text-[#B91C1C]",
-        title:
-          maxAbsDelta > 0
-            ? `Chặn phát hành · Lệch ${formatVnd(maxAbsDelta)}/khách`
-            : "Chặn phát hành · Phát hiện sai lệch",
+        title: comparisonLabel,
         subtitle:
           verification.risk_type === "BROKEN_PROMISE"
             ? "Khách hàng nhận ít tiền hoàn hơn cam kết trên thể lệ. Cần vá cấu hình hoặc sửa thể lệ trước khi lên sóng."
@@ -535,23 +864,22 @@ export function VerificationResultsPanel({
           card: "border-[#FDE68A] bg-[#FFFBEB]",
           dot: "bg-[#D97706]",
           badge: "border-[#FDE68A] bg-white text-[#B45309]",
-          title: isInconclusive
-            ? "Cần rà soát · Chưa đủ phạm vi kết luận"
-            : usedFallback
-              ? "Cần rà soát · Đang dùng chế độ dự phòng"
-              : "Cần rà soát · Còn điều khoản cần xác nhận",
-          subtitle: isInconclusive
-            ? "Giới hạn lượt của chiến dịch vượt phạm vi kiểm tra hiện tại. Hãy tăng số đơn kiểm tra (K) để khẳng định chắc chắn."
-            : usedFallback
-              ? "AI chưa phản hồi ở lượt đọc này. Vui lòng rà soát lại điều kiện quy tắc dự phòng trước khi phát hành."
-              : "Phần công thức đã mô hình hóa khớp nhau, nhưng thể lệ vẫn còn điều khoản ngoài cấu hình hoặc mâu thuẫn cần người duyệt chốt.",
+          title: comparisonLabel,
+          subtitle: isInsufficientCommitment
+            ? "Văn bản hiện tại chưa chứa cam kết chi trả / hoàn tiền có nghĩa nghiệp vụ (như lời chúc, thủ tục hoặc con số không kèm quyền lợi). Hệ thống không suy diễn giá trị mặc định thành thiệt hại hay quyết định chặn."
+            : isInconclusive
+              ? verification.soundness_notice_vi ||
+                "Giới hạn lượt của chiến dịch vượt phạm vi kiểm tra hiện tại hoặc bộ giải hết thời gian chờ. Hãy tăng số đơn kiểm tra (K) để khẳng định chắc chắn."
+              : usedFallback
+                ? `AI chưa phản hồi ở lượt đọc này (${degradedReason ? DEGRADED_REASON_LABELS[degradedReason] : "chế độ dự phòng"}). Vui lòng rà soát lại điều kiện quy tắc dự phòng trước khi phát hành.`
+                : "Phần công thức đã mô hình hóa khớp nhau, nhưng thể lệ vẫn còn điều khoản ngoài cấu hình hoặc mâu thuẫn có thể làm đổi kết quả — cần người duyệt chốt.",
         }
       : {
           card: "border-[#A7F3D0] bg-[#ECFDF5]",
           dot: "bg-[#059669]",
           badge: "border-[#A7F3D0] bg-white text-[#047857]",
-          title: "An toàn phát hành · Khớp thể lệ",
-          subtitle: `Không phát hiện sai lệch tiền giữa thể lệ và cấu hình trong phạm vi ${verification.max_tx_horizon_checked} giao dịch liên tiếp.`,
+          title: comparisonLabel,
+          subtitle: `Phạm vi PASS: chỉ khẳng định không có sai lệch tiền giữa thể lệ và cấu hình cho các điều khoản đã mô hình hóa trong tối đa ${horizonK} giao dịch liên tiếp.`,
         };
 
   const shareUrl =
@@ -599,25 +927,30 @@ export function VerificationResultsPanel({
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${verdictTheme.badge}`}
               >
                 <span className={`h-2 w-2 rounded-full ${verdictTheme.dot}`} />
-                {isBlocked
-                  ? "Rủi ro sai lệch"
-                  : isReview
-                    ? "Cần duyệt thủ công"
-                    : "Khớp hoàn toàn"}
+                Đối chiếu:{" "}
+                {isInsufficientCommitment
+                  ? "Thiếu cam kết chi trả"
+                  : verdictStatus === "COUNTEREXAMPLE_FOUND"
+                    ? "Có hóa đơn lệch"
+                    : isInconclusive
+                      ? "Chưa đủ căn cứ"
+                      : `Khớp (K ≤ ${horizonK})`}
               </span>
-              {ciGateResult && (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
-                    ciGateResult.gate_decision === "PASS"
-                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-                      : ciGateResult.gate_decision === "REVIEW_REQUIRED"
-                        ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-                        : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                  }`}
-                >
-                  CI: {ciGateResult.gate_decision}
-                </span>
-              )}
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                  backendGateDecision === "PASS"
+                    ? "border-[#A7F3D0] bg-white text-[#047857]"
+                    : backendGateDecision === "REVIEW_REQUIRED"
+                      ? "border-[#FDE68A] bg-white text-[#B45309]"
+                      : "border-[#FECACA] bg-white text-[#B91C1C]"
+                }`}
+              >
+                {matchedCiGate ? "Cổng CI:" : "Quyết định phát hành:"}{" "}
+                {gateDecisionBadgeText}
+              </span>
+              <span className="rounded-md border border-[#E6E8EC] bg-white/80 px-1.5 py-0.5 font-mono text-[10.5px] text-[#475569]">
+                #{result.promise_spec_hash} ↔ #{result.config_spec_hash}
+              </span>
             </div>
 
             <h2 className="mt-2 text-lg font-bold tracking-tight tabular-nums text-[#0F172A] sm:text-xl">
@@ -626,6 +959,18 @@ export function VerificationResultsPanel({
             <p className="mt-1 text-xs leading-relaxed text-[#475569] sm:text-[13px]">
               {verdictTheme.subtitle}
             </p>
+            <div className="mt-2 rounded-lg border border-black/5 bg-white/75 px-3 py-2 text-xs text-[#0F172A]">
+              <span className="font-semibold">Bước tiếp theo:</span>{" "}
+              <span className="text-[#334155]">{nextStepOwnerVi}</span>
+              {backendGateReason && (
+                <div className="mt-1 text-[11px] text-[#475569]">
+                  <span className="font-medium text-[#0F172A]">
+                    Căn cứ từ backend:
+                  </span>{" "}
+                  {backendGateReason}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -677,6 +1022,8 @@ export function VerificationResultsPanel({
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           {!verification.is_equivalent &&
             !isInconclusive &&
+            !isInsufficientCommitment &&
+            dual_patch.field_diffs.length > 0 &&
             !readOnly &&
             onApplyConfigPatch && (
               <button
@@ -730,42 +1077,42 @@ export function VerificationResultsPanel({
           </button>
         </div>
 
-        {/* Inline CI Gate Result Strip */}
-        {ciGateResult && (
+        {/* Inline CI Gate Result Strip (strictly version-matched!) */}
+        {matchedCiGate && (
           <div
             role="status"
             className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-              ciGateResult.gate_decision === "PASS"
+              matchedCiGate.gate_decision === "PASS"
                 ? "border-[#A7F3D0] bg-white text-[#047857]"
-                : ciGateResult.gate_decision === "REVIEW_REQUIRED"
+                : matchedCiGate.gate_decision === "REVIEW_REQUIRED"
                   ? "border-[#FDE68A] bg-white text-[#B45309]"
                   : "border-[#FECACA] bg-white text-[#B91C1C]"
             }`}
           >
             <div className="flex items-center gap-2 font-semibold">
-              {ciGateResult.gate_decision === "PASS" ? (
+              {matchedCiGate.gate_decision === "PASS" ? (
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-              ) : ciGateResult.gate_decision === "REVIEW_REQUIRED" ? (
+              ) : matchedCiGate.gate_decision === "REVIEW_REQUIRED" ? (
                 <AlertTriangle className="h-4 w-4 shrink-0" />
               ) : (
                 <AlertOctagon className="h-4 w-4 shrink-0" />
               )}
               <span>
-                {ciGateResult.gate_decision === "PASS"
-                  ? "Đạt cổng phát hành (PASS)"
-                  : ciGateResult.gate_decision === "REVIEW_REQUIRED"
+                {matchedCiGate.gate_decision === "PASS"
+                  ? `Đạt cổng phát hành (PASS · K ≤ ${horizonK})`
+                  : matchedCiGate.gate_decision === "REVIEW_REQUIRED"
                     ? "Yêu cầu duyệt thủ công (REVIEW_REQUIRED)"
                     : "Chặn phát hành (BLOCK_RELEASE)"}
               </span>
             </div>
             <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-[#475569]">
               <span>
-                Hồi quy: {ciGateResult.regression_passed_count} đạt ·{" "}
-                {ciGateResult.regression_failed_count} trượt
+                Hồi quy: {matchedCiGate.regression_passed_count} đạt ·{" "}
+                {matchedCiGate.regression_failed_count} trượt
               </span>
-              {ciGateResult.audit_id && (
+              {matchedCiGate.audit_id && (
                 <span className="hidden font-mono text-[#94A3B8] sm:inline">
-                  {ciGateResult.audit_id}
+                  {matchedCiGate.audit_id}
                 </span>
               )}
             </div>
@@ -774,17 +1121,25 @@ export function VerificationResultsPanel({
       </section>
 
       {/* 2. THE SIGNATURE PROOF — VISUAL RECEIPT DIFF */}
-      {verification.broken_promise_witness && (
+      {!isInsufficientCommitment && verification.broken_promise_witness && (
         <WitnessReceiptCard
           witness={verification.broken_promise_witness}
+          promiseSpec={result.promise_spec}
+          promiseTextFallback={promiseTextFallback}
+          fieldDiffs={dual_patch.field_diffs}
+          semanticDiffs={roundtrip_translation?.semantic_diffs}
           onSaveRegression={(w, t) => void handleSaveWitness(w, t)}
           savedRecently={savedNotice}
           isPrimary={true}
         />
       )}
-      {verification.promo_exploit_witness && (
+      {!isInsufficientCommitment && verification.promo_exploit_witness && (
         <WitnessReceiptCard
           witness={verification.promo_exploit_witness}
+          promiseSpec={result.promise_spec}
+          promiseTextFallback={promiseTextFallback}
+          fieldDiffs={dual_patch.field_diffs}
+          semanticDiffs={roundtrip_translation?.semantic_diffs}
           onSaveRegression={(w, t) => void handleSaveWitness(w, t)}
           savedRecently={savedNotice}
           isPrimary={!verification.broken_promise_witness}
@@ -792,7 +1147,10 @@ export function VerificationResultsPanel({
       )}
 
       {/* 3. DUAL PATCH PROPOSAL — GitHub-Style Diff */}
-      {!verification.is_equivalent && !isInconclusive && (
+      {!verification.is_equivalent &&
+        !isInconclusive &&
+        !isInsufficientCommitment &&
+        dual_patch.field_diffs.length > 0 && (
         <section className="surface-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E8EC] px-4 py-3 sm:px-5">
             <div className="flex items-center gap-2">
@@ -1284,31 +1642,31 @@ export function VerificationResultsPanel({
                   </button>
                 </div>
 
-                {ciGateResult ? (
+                {matchedCiGate ? (
                   <dl className="space-y-2 rounded-lg border border-[#E6E8EC] bg-[#F8F9FB] p-3.5">
                     <div className="flex flex-wrap justify-between gap-2">
                       <dt className="text-[#94A3B8]">Mã kiểm toán (Audit ID)</dt>
                       <dd className="font-mono font-semibold text-[#0F172A]">
-                        {ciGateResult.audit_id || "—"}
+                        {matchedCiGate.audit_id || "—"}
                       </dd>
                     </div>
                     <div className="flex flex-wrap justify-between gap-2">
                       <dt className="text-[#94A3B8]">Người duyệt xác nhận</dt>
                       <dd className="font-medium text-[#0F172A]">
-                        {ciGateResult.verified_reviewer || "Chưa gắn định danh"}
+                        {matchedCiGate.verified_reviewer || "Chưa gắn định danh"}
                       </dd>
                     </div>
                     <div className="flex flex-wrap justify-between gap-2">
                       <dt className="text-[#94A3B8]">Cặp băm phiên bản</dt>
                       <dd className="font-mono text-[11px] text-[#0F172A]">
-                        #{ciGateResult.promise_spec_hash} ↔ #
-                        {ciGateResult.config_spec_hash}
+                        #{matchedCiGate.promise_spec_hash} ↔ #
+                        {matchedCiGate.config_spec_hash}
                       </dd>
                     </div>
                     <div className="border-t border-[#E6E8EC] pt-2">
                       <dt className="text-[#94A3B8]">Lý do cổng CI</dt>
                       <dd className="mt-1 leading-relaxed text-[#0F172A]">
-                        {ciGateResult.gate_reason_vi}
+                        {matchedCiGate.gate_reason_vi}
                       </dd>
                     </div>
                   </dl>

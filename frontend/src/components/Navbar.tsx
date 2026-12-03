@@ -40,19 +40,27 @@ export function Navbar() {
 
   useEffect(() => {
     let active = true;
-    api
-      .health()
-      .then((res) => {
-        if (active) {
-          setHealth(res);
-          setHealthError(false);
-        }
-      })
-      .catch(() => {
-        if (active) setHealthError(true);
-      });
+    const checkHealth = () => {
+      api
+        .health()
+        .then((res) => {
+          if (active) {
+            setHealth(res);
+            setHealthError(false);
+          }
+        })
+        .catch(() => {
+          if (active) setHealthError(true);
+        });
+    };
+    checkHealth();
+    const onFocus = () => checkHealth();
+    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(checkHealth, 20_000);
     return () => {
       active = false;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(timer);
     };
   }, []);
 

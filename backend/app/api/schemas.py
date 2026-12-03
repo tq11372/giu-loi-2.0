@@ -21,6 +21,7 @@ from app.schema.promo_ir import (
     CampaignSpec,
     CapAndLifecyclePolicy,
     ClauseCoverageItem,
+    CompilationDegradedReason,
     CustomerProfile,
     EligibilityRule,
     EquivalenceVerificationResult,
@@ -33,7 +34,7 @@ from app.schema.promo_ir import (
 
 def compute_spec_revision_hash(spec: CampaignSpec) -> str:
     """Compute canonical 12-char SHA-256 revision hash over a `CampaignSpec`'s formal rules."""
-    payload = {
+    payload: dict[str, object] = {
         "eligibility": spec.eligibility.model_dump(mode="json"),
         "reward": spec.reward.model_dump(mode="json"),
         "caps_and_lifecycle": spec.caps_and_lifecycle.model_dump(mode="json"),
@@ -42,6 +43,14 @@ def compute_spec_revision_hash(spec: CampaignSpec) -> str:
     }
     if spec.source_conflict_resolutions:
         payload["source_conflict_resolutions"] = spec.source_conflict_resolutions
+    if spec.promise_scope_max_amount_exclusive is not None:
+        payload["promise_scope_max_amount_exclusive"] = spec.promise_scope_max_amount_exclusive
+    if spec.field_grounding:
+        payload["reward_grounded"] = any(
+            (g.field_path == "reward" or g.field_path.startswith("reward."))
+            and g.origin in ("EXTRACTED_FROM_TEXT", "USER_CONFIRMED")
+            for g in spec.field_grounding
+        )
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
@@ -86,6 +95,8 @@ class ParseAndAmbiguityResponse(BaseModel):
 
     compiled_promise_spec: CampaignSpec
     compiler_engine: str
+    compiler_degraded_reason: CompilationDegradedReason | None = None
+    has_grounded_payout: bool = True
     provider_latency_ms: float | None = None
     comparison: CompilerComparison | None = None
     promise_text_hash: str
@@ -135,10 +146,15 @@ class VerifyEquivalenceResponse(BaseModel):
     created_at_iso: str
     campaign_id: str
     compiler_engine_used: str = "provided-spec"
+    compiler_degraded_reason: CompilationDegradedReason | None = None
     input_source_mode: Literal["PRESET_CURATED_IR", "LIVE_TEXT_COMPILER"] = "LIVE_TEXT_COMPILER"
     promise_text_hash: str = ""
     promise_spec_hash: str = ""
     config_spec_hash: str = ""
+    has_grounded_payout: bool = True
+    is_legacy_ungrounded_record: bool = False
+    recommended_gate_decision: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"] | None = None
+    recommended_gate_reason_vi: str = ""
     promise_spec: CampaignSpec
     config_spec: CampaignSpec
     verification: EquivalenceVerificationResult
@@ -196,6 +212,8 @@ class CiGateResponse(BaseModel):
     gate_decision: Literal["PASS", "REVIEW_REQUIRED", "BLOCK_RELEASE"]
     gate_reason_vi: str = ""
     compiler_engine_used: str = "provided-spec"
+    compiler_degraded_reason: CompilationDegradedReason | None = None
+    has_grounded_payout: bool = True
     promise_text_hash: str = ""
     promise_spec_hash: str = ""
     config_spec_hash: str = ""

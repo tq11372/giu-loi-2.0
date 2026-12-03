@@ -12,7 +12,7 @@ import type {
   AmbiguityQuestion,
   ClauseCoverageItem,
 } from "@/generated/api-types";
-import { formatVnd } from "@/lib/api";
+import { DEGRADED_REASON_LABELS, formatVnd } from "@/lib/api";
 
 export interface QuickAiSample {
   id: string;
@@ -25,6 +25,11 @@ export const QUICK_AI_SAMPLES: QuickAiSample[] = [
     id: "unaccented-ai",
     label: "Câu không dấu (AI)",
     text: "don tu 145k giam 12%, max 22k, moi kh 1 lan thoi nha",
+  },
+  {
+    id: "food-order-ai",
+    label: "Đồ ăn 187k (AI)",
+    text: "Mỗi khách chỉ được hoàn một lần. Hóa đơn đồ ăn từ 187.000 đồng sau khi trừ mã của quán được hoàn 13%, tối đa 24.000 đồng. Chỉ áp dụng cho 37 khách đầu tiên mỗi tối.",
   },
   {
     id: "contradiction-cap",
@@ -49,12 +54,18 @@ interface PolicyEditor3ColorProps {
   onAnalyzeText: () => void;
   isAnalyzing: boolean;
   compilerEngine?: string;
+  degradedReason?: string | null;
+  hasGroundedPayout?: boolean;
   onSelectQuickSample?: (sample: QuickAiSample) => void;
 }
 
-function getEngineBadge(engine?: string): {
+function getEngineBadge(
+  engine?: string,
+  degradedReason?: string | null,
+): {
   label: string;
   tone: string;
+  detail?: string;
 } {
   if (!engine) {
     return {
@@ -69,9 +80,13 @@ function getEngineBadge(engine?: string): {
     };
   }
   if (/fallback|degraded/i.test(engine)) {
+    const reasonText = degradedReason
+      ? DEGRADED_REASON_LABELS[degradedReason]
+      : undefined;
     return {
       label: "Chế độ dự phòng (Quy tắc)",
       tone: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+      detail: reasonText,
     };
   }
   if (/deterministic|grammar/i.test(engine)) {
@@ -81,8 +96,9 @@ function getEngineBadge(engine?: string): {
     };
   }
   const cleanName = engine.replace(/^(?:db-cache|cache):/i, "");
+  const isCache = /^(?:db-cache|cache):/i.test(engine);
   return {
-    label: `AI trực tiếp (${cleanName})`,
+    label: isCache ? `AI (cache · ${cleanName})` : `AI trực tiếp (${cleanName})`,
     tone: "border-[#F5D0E6] bg-[#FDF2F8] text-[#BE185D]",
   };
 }
@@ -98,6 +114,8 @@ export function PolicyEditor3Color({
   onAnalyzeText,
   isAnalyzing,
   compilerEngine,
+  degradedReason,
+  hasGroundedPayout = true,
   onSelectQuickSample,
 }: PolicyEditor3ColorProps) {
   const [activeClauseId, setActiveClauseId] = useState<string | null>(null);
@@ -113,7 +131,8 @@ export function PolicyEditor3Color({
     !isPresetCurated &&
     (ambiguityQuestions.length > 0 ||
       clauseCoverage.some((c) => c.tier === "AMBIGUOUS"));
-  const badge = getEngineBadge(compilerEngine);
+  const badge = getEngineBadge(compilerEngine, degradedReason);
+  const trimmedLen = promiseText.trim().length;
 
   // Normalize to Unicode NFC BEFORE slicing UTF-16 offsets so macOS NFD paste never drifts!
   const renderHighlightedText = () => {
@@ -245,6 +264,30 @@ export function PolicyEditor3Color({
           <p id="policy-data-notice" className="mt-1.5 text-[11px] text-[#94A3B8]">
             Chỉ nhập thể lệ công khai hoặc dữ liệu giả lập (không nhập dữ liệu cá nhân).
           </p>
+
+          {trimmedLen < 5 && (
+            <p className="mt-1.5 rounded-md border border-[#E6E8EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11px] text-[#475569]">
+              Nhập tối thiểu 5 ký tự thể lệ khuyến mãi (hoặc bấm một chip thử nhanh phía trên) để đọc và đối chiếu.
+            </p>
+          )}
+
+          {badge.detail && (
+            <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-[11px] text-[#B45309]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                <strong>Nguyên nhân dự phòng:</strong> {badge.detail}
+              </span>
+            </div>
+          )}
+
+          {!hasGroundedPayout && compilerEngine && (
+            <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-[11px] text-[#B45309]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Chưa thấy cam kết hoàn/giảm cụ thể trong văn bản — hệ thống sẽ không suy diễn mặc định thành quyết định chặn phát hành.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 3-Color Pastel Semantic Coverage Map */}
