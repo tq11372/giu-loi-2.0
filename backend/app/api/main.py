@@ -206,6 +206,16 @@ def evaluate_release_gate(
     degraded_reason = p_spec.compilation_degraded_reason or c_spec.compilation_degraded_reason
     degraded_desc = describe_degraded_reason_vi(degraded_reason)
 
+    if not grounded_payout or ver.verdict_status == "INSUFFICIENT_POLICY_COMMITMENT":
+        reason = (
+            "CẦN BỔ SUNG THỂ LỆ / DUYỆT THỦ CÔNG: Văn bản hiện chưa chứa cam kết chi trả "
+            "cụ thể (lời chúc, hướng dẫn thủ tục hoặc thiếu mức hoàn/giảm) để đối chiếu với "
+            "cấu hình mặc định. Không tự chặn phát hành hay ước tính thiệt hại."
+        )
+        if is_degraded:
+            reason += f" (Nguồn xử lý: {degraded_desc}.)"
+        return "REVIEW_REQUIRED", reason
+
     if failed_cnt > 0:
         reason = (
             f"CHẶN PHÁT HÀNH: Cấu hình trượt {failed_cnt}/{total_reg_cnt} "
@@ -216,16 +226,6 @@ def evaluate_release_gate(
         if is_degraded:
             reason += f" (Lưu ý: {degraded_desc}.)"
         return "BLOCK_RELEASE", reason
-
-    if not grounded_payout or ver.verdict_status == "INSUFFICIENT_POLICY_COMMITMENT":
-        reason = (
-            "CẦN BỔ SUNG THỂ LỆ / DUYỆT THỦ CÔNG: Văn bản hiện chưa chứa cam kết chi trả "
-            "cụ thể (lời chúc, hướng dẫn thủ tục hoặc thiếu mức hoàn/giảm) để đối chiếu với "
-            "cấu hình mặc định. Không tự chặn phát hành hay ước tính thiệt hại."
-        )
-        if is_degraded:
-            reason += f" (Nguồn xử lý: {degraded_desc}.)"
-        return "REVIEW_REQUIRED", reason
 
     if has_unrepresentable_or_contradictory_formula(p_spec):
         reason = (

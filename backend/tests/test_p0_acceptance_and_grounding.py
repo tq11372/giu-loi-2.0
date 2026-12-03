@@ -727,3 +727,69 @@ def test_bench200_counts_strictly_by_verdict_status_and_inconclusive_branch() ->
     assert scored["verdict_status_counts"]["SOLVER_TIMEOUT_UNKNOWN"] == 2
     assert scored["verdict_status_counts"]["INSUFFICIENT_POLICY_COMMITMENT"] == 1
 
+
+def test_greeting_over_campaign_with_saved_regressions_still_returns_review_required(
+    tmp_path: Path,
+) -> None:
+    """Pasting a greeting over a campaign with saved failing regressions MUST return REVIEW_REQUIRED."""
+    s09 = next(s for s in build_golden_seed_scenarios() if "s09" in s.scenario_id.lower())
+    app = create_app(database_url=f"sqlite:///{(tmp_path / 'greeting_s09_reg.db').as_posix()}")
+    try:
+        with TestClient(app) as client:
+            v_s09 = client.post(
+                "/api/v1/verify-equivalence",
+                json={
+                    "campaign_id": s09.scenario_id,
+                    "promise_spec": s09.promise_spec.model_dump(mode="json"),
+                    "config_spec": s09.config_spec.model_dump(mode="json"),
+                    "max_horizon": 4,
+                    "input_source_mode": "PRESET_CURATED_IR",
+                },
+            ).json()
+            witness = v_s09["verification"]["promo_exploit_witness"]
+            assert witness is not None
+
+            # Lock a failing regression case onto S09 (simulating live DB state)
+            save_resp = client.post(
+                f"/api/v1/campaigns/{s09.scenario_id}/regression-tests",
+                json={
+                    "title": "S09 saved regression",
+                    "source_direction": "PROMO_EXPLOIT",
+                    "customer": witness["customer"],
+                    "transactions": witness["transactions"],
+                    "expected_final_reward_vnd": witness["promise_trace"]["total_final_reward"],
+                },
+            )
+            assert save_resp.status_code == 200
+
+            # Now paste the exact greeting sentence on the SAME campaign_id with S09's 20k config
+            v_greet = client.post(
+                "/api/v1/verify-equivalence",
+                json={
+                    "campaign_id": s09.scenario_id,
+                    "promise_text_vi": "Nội dung này là lời chúc ngày mới, hoàn toàn chưa có chương trình.",
+                    "config_spec": s09.config_spec.model_dump(mode="json"),
+                    "max_horizon": 4,
+                    "prefer_llm": False,
+                    "input_source_mode": "LIVE_TEXT_COMPILER",
+                },
+            ).json()
+            assert v_greet["verification"]["verdict_status"] == "INSUFFICIENT_POLICY_COMMITMENT"
+            assert v_greet["recommended_gate_decision"] == "REVIEW_REQUIRED"
+            assert v_greet["verification"]["broken_promise_witness"] is None
+            assert v_greet["verification"]["promo_exploit_witness"] is None
+
+            ci_greet = client.post(
+                f"/api/v1/campaigns/{s09.scenario_id}/ci-gate",
+                json={
+                    "promise_text_vi": "Nội dung này là lời chúc ngày mới, hoàn toàn chưa có chương trình.",
+                    "candidate_config_spec": s09.config_spec.model_dump(mode="json"),
+                    "max_horizon": 4,
+                    "prefer_llm": False,
+                },
+            ).json()
+            assert ci_greet["gate_decision"] == "REVIEW_REQUIRED"
+    finally:
+        app.state.db_manager.engine.dispose()
+
+

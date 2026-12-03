@@ -852,12 +852,15 @@ export function VerificationResultsPanel({
         dot: "bg-[#DC2626] animate-pulse",
         badge: "border-[#FECACA] bg-white text-[#B91C1C]",
         title: comparisonLabel,
-        subtitle:
-          verification.risk_type === "BROKEN_PROMISE"
+        subtitle: isInsufficientCommitment
+          ? "Văn bản hiện tại chưa chứa cam kết chi trả / hoàn tiền có nghĩa nghiệp vụ."
+          : verification.risk_type === "BROKEN_PROMISE"
             ? "Khách hàng nhận ít tiền hoàn hơn cam kết trên thể lệ. Cần vá cấu hình hoặc sửa thể lệ trước khi lên sóng."
             : verification.risk_type === "PROMO_EXPLOIT"
               ? "Cấu hình chi vượt mức cam kết trên thể lệ, có rủi ro rò rỉ ngân sách khuyến mãi."
-              : "Tồn tại cả trường hợp khách nhận thiếu và trường hợp hệ thống chi vượt thể lệ.",
+              : verification.risk_type === "BIDIRECTIONAL_MISMATCH"
+                ? "Tồn tại cả trường hợp khách nhận thiếu và trường hợp hệ thống chi vượt thể lệ."
+                : "Cấu hình trượt bài kiểm thử hồi quy đã xác nhận — cần đối chiếu lại trước khi phát hành.",
       }
     : isReview
       ? {

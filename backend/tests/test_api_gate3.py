@@ -150,6 +150,7 @@ def test_gate3_shopper_endpoint_and_rate_limiter(tmp_path: Path) -> None:
         json={
             "promise_text_vi": "Hoàn 30.000đ cho đơn mua sắm từ 200.000đ.",
             "planned_tx": {"gross_amount": 192_000},
+            "prefer_llm": False,
         },
     )
     assert shopper_resp.status_code == 200
